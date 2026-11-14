@@ -153,6 +153,20 @@ namespace sub::Spooner::Interactables
 	static const Hash SodaCanSprunk = GET_HASH_KEY("prop_ld_can_01b");
 	static const Hash SodaCanJunk = GET_HASH_KEY("sf_prop_sf_can_01a");
 
+	static const Hash DogBowlFull = GET_HASH_KEY("m25_1_prop_m51_dog_bowl_full");
+	static const Hash DogBowlEmpty = GET_HASH_KEY("m25_1_prop_m51_dog_bowl_empty");
+	static const Hash DogFoodCan = GET_HASH_KEY("m25_1_prop_m51_dogfoodcan_02a");
+
+	static const Hash Sand1a = GET_HASH_KEY("tr_prop_tr_sand_01a");
+	static const Hash Sand1b = GET_HASH_KEY("tr_prop_tr_sand_01b");
+	static const Hash Sand2a = GET_HASH_KEY("tr_prop_tr_sand_cs_01a");
+	static const Hash Sand2b = GET_HASH_KEY("tr_prop_tr_sand_cs_01b");
+	static const Hash SandAmmoBox = GET_HASH_KEY("h4_prop_h4_box_ammo_01a");
+
+	static const Hash TreasureChest = GET_HASH_KEY("h4_prop_h4_chest_01a");
+	static const Hash TreasureChestCoinpile = GET_HASH_KEY("h4_prop_h4_gold_pile_01a");
+	static const Hash TreasureChestCoin = GET_HASH_KEY("h4_prop_h4_gold_coin_01a");
+
 	// ========================================================================
 	//  2. WORN-BAG MATCHING (slot 9 = Story Mode TASK, slot 5 = Online HAND)
 	// ========================================================================
@@ -1696,6 +1710,121 @@ namespace sub::Spooner::Interactables
 			.Repeatable();
 	}
 
+	static Interactable MakeFillDogBowl()
+	{
+		return Interactable("Fill Dog Bowl", DogBowlEmpty)
+			.AnimDict("anim@scripted@tycoon@bt1@ig5_dog_food@male@")
+			.AddExtraProp(ExtraProp("Full Dog Bowl", DogBowlFull)
+				.AttachToPrimaryProp()
+				.StartsHidden()
+				.KeepWhenDone())
+			.AddExtraProp(ExtraProp("Food Can", DogFoodCan)
+				.AttachToPlayer(AttachBone::RightWrist)
+				.KeepWhenDone())
+			.AddStage(Stage(60000)
+				.PlayerClip("dog_food_male_player")
+				.Facial("dog_food_male_player_facial")
+				.ExtraPropClip(1, "dog_food_male_foodcan")
+				.PrimaryPropClip("dog_food_male_empty_bowl"))
+			.AddEndState(EndState::Primary().Alpha(0).Collision(CollisionState::Off))
+			.AddEndState(EndState::Extra(0).Alpha(255).Collision(CollisionState::On).Visibility(VisibilityState::Shown))
+			.StandOffset(0.0f, 0.85f, 1.0f)
+			.InteractRange(0.50f)
+			.KeepPropsWhenDone()
+			.SlideToMark(8.0f, -1.0f)
+			.UnarmedDuringScene();
+	}
+
+	static Interactable MakeDigUpSand1()
+	{
+		return Interactable("Dig Up Sand 1", Sand1a)
+			.AnimDict("anim@scripted@player@freemode@cash_dig@heeled@")
+			.AddExtraProp(ExtraProp("Dug Sand", Sand1b)
+				.AttachToPrimaryProp()
+				.SpawnsAtPlacement()
+				.KeepWhenDone())
+			.AddExtraProp(ExtraProp("Ammobox", SandAmmoBox)
+				.AttachToPrimaryProp()
+				.SpawnsAtPlacement()
+				.KeepWhenDone())
+			.AddStage(Stage(60000)
+				.DetachExtraProp(0)
+				.DetachExtraProp(1)
+				.PlayerClip("action")
+				.Facial("action_facial")
+				.PrimaryPropClip("action_sand_pile")
+				.ExtraPropClip(1, "action_ammo_box"))
+			.AddEndState(EndState::Primary().Alpha(0).Collision(CollisionState::Off))
+			.KeepPropsWhenDone()
+			.StandOffset(0.0f, 0.0f, 1.10f)
+			.InteractRange(1.30f)
+			.SlideToMark(8.0f, -1.0f);
+	}
+
+	static Interactable MakeDigUpSand2()
+	{
+		return Interactable("Dig Up Sand 2", Sand2a)
+			.AnimDict("anim@scripted@player@freemode@cash_dig@heeled@")
+			.AddExtraProp(ExtraProp("Dug Sand", Sand2b)
+				.AttachToPrimaryProp(Vector3(0.0f, 0.0f, 0.0f))
+				.SpawnsAtPlacement()
+				.KeepWhenDone())
+			.AddExtraProp(ExtraProp("Ammobox", SandAmmoBox)
+				.AttachToPrimaryProp()
+				.SpawnsAtPlacement()
+				.KeepWhenDone())
+			.AddStage(Stage(60000)
+				.DetachExtraProp(0)
+				.DetachExtraProp(1)
+				.PlayerClip("action")
+				.Facial("action_facial")
+				.PrimaryPropClip("action_sand_pile")
+				.ExtraPropClip(1, "action_ammo_box"))
+			.AddEndState(EndState::Primary().Alpha(0).Collision(CollisionState::Off))
+			.KeepPropsWhenDone()
+			.StandOffset(0.0f, 0.0f, 1.10f)
+			.InteractRange(1.30f)
+			.SlideToMark(8.0f, -1.0f);
+	}
+
+	static Interactable MakeTreasureChest1()
+	{
+		return Interactable("Open Treasure Chest Land", TreasureChest)
+			.AnimDict("anim@scripted@heist@ig20_chest_land@male@")
+			.AddExtraProp(ExtraProp("Coinpile", TreasureChestCoinpile)
+				.AttachToPrimaryProp())
+			.AddExtraProp(ExtraProp("Coin", TreasureChestCoin)
+				.AttachToPlayer(AttachBone::RightWrist))
+			.AddStage(Stage(60000)
+				.PrimaryPropClip("action_chest")
+				.PlayerClip("action_male")
+				.ExtraPropClip(0, "action_coinpile")
+				.ExtraPropClip(1, "action_coin"))
+			.KeepPropsWhenDone()
+			.StandOffset(0.0f, -0.85f, 1.10f)
+			.InteractRange(0.50f)
+			.SlideToMark(8.0f, -1.0f);
+	}
+
+	static Interactable MakeTreasureChest2()
+	{
+		return Interactable("Open Treasure Chest Underwater", TreasureChest)
+			.AnimDict("anim@scripted@heist@ig21_chest_underwater@male@")
+			.AddExtraProp(ExtraProp("Coinpile", TreasureChestCoinpile)
+				.AttachToPrimaryProp())
+			.AddExtraProp(ExtraProp("Coin", TreasureChestCoin)
+				.AttachToPlayer(AttachBone::RightWrist))
+			.AddStage(Stage(60000)
+				.PrimaryPropClip("action_chest")
+				.PlayerClip("action_male")
+				.ExtraPropClip(0, "action_goldpile")
+				.ExtraPropClip(1, "action_goldcoin"))
+			.KeepPropsWhenDone()
+			.StandOffset(0.0f, -0.85f, 1.15f)
+			.InteractRange(1.00f)
+			.SlideToMark(8.0f, -1.0f);
+	}
+
 	std::vector<InteractableDefinition> vInteractables =
 	{
 		MakeGrabStack("Grab Cash",       CashStack,      GrabCashDict, "grab_cash"),
@@ -1749,6 +1878,14 @@ namespace sub::Spooner::Interactables
 		MakeVendingMachine1(),
 		MakeVendingMachine2(),
 		MakeVendingMachine3(),
+
+		MakeFillDogBowl(),
+
+		MakeDigUpSand1(),
+		MakeDigUpSand2(),
+
+		MakeTreasureChest1(),
+		MakeTreasureChest2(),
 	};
 
 	std::vector<InteractableInstance> vActiveInteractables;
