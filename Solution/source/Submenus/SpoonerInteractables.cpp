@@ -167,6 +167,10 @@ namespace sub::Spooner::Interactables
 	static const Hash TreasureChestCoinpile = GET_HASH_KEY("h4_prop_h4_gold_pile_01a");
 	static const Hash TreasureChestCoin = GET_HASH_KEY("h4_prop_h4_gold_coin_01a");
 
+	static const Hash SafeProp = GET_HASH_KEY("xm3_prop_xm3_safe_01a");
+	static const Hash SafePropOpen = GET_HASH_KEY("xm3_prop_xm3_safe_01b");
+	static const Hash SafeCodeProp_01_23_45 = GET_HASH_KEY("xm3_prop_xm3_code_01_23_45");
+
 	// ========================================================================
 	//  2. WORN-BAG MATCHING (slot 9 = Story Mode TASK, slot 5 = Online HAND)
 	// ========================================================================
@@ -254,11 +258,14 @@ namespace sub::Spooner::Interactables
 	static Vector3 GetSceneOrigin(const InteractableInstance& inst)
 	{
 		const Vector3& o = inst.Def->SceneOriginOffset;
-		const float headingRad = -inst.AnchorRot.z * 3.14159f / 180.0f;
+		const Vector3 basePos = inst.bSceneBaseValid ? inst.SceneBasePos : inst.AnchorPos;
+		const float baseYaw = inst.bSceneBaseValid ? inst.SceneBaseYaw : inst.AnchorRot.z;
+
+		const float headingRad = -baseYaw * 3.14159f / 180.0f;
 		const Vector3 forward = Vector3(sinf(headingRad), cosf(headingRad), 0.0f);
 		const Vector3 right = Vector3(cosf(headingRad), -sinf(headingRad), 0.0f);
 
-		return inst.AnchorPos + (right * o.x) + (forward * o.y) + Vector3(0.0f, 0.0f, o.z);
+		return basePos + (right * o.x) + (forward * o.y) + Vector3(0.0f, 0.0f, o.z);
 	}
 
 	static const char* ParticipantDict(const InteractableInstance& inst, const SceneParticipant& p)
@@ -316,6 +323,44 @@ namespace sub::Spooner::Interactables
 		return false;
 	}
 
+	static void DrawMeterBar(float cx, float cy, float w, float h, float value01, RGBA fill, RGBA back = RGBA(0, 0, 0, 180))
+	{
+		if (value01 < 0.0f) value01 = 0.0f;
+		if (value01 > 1.0f) value01 = 1.0f;
+
+		DRAW_RECT(cx, cy, w + 0.004f, h + 0.007f, 0, 0, 0, 200, false);
+		DRAW_RECT(cx, cy, w, h, back.R, back.G, back.B, back.A, false);
+
+		if (value01 > 0.0f)
+		{
+			const float fillW = w * value01;
+			DRAW_RECT(cx - w * 0.5f + fillW * 0.5f, cy, fillW, h, fill.R, fill.G, fill.B, fill.A, false);
+		}
+	}
+
+	static void DrawScorePips(float cx, float cy, int total, int filled, float size, RGBA on, RGBA off)
+	{
+		const float gap = size * 0.6f;
+		const float w = size;
+		const float h = size * 1.78f;
+		const float rowW = total * w + (total - 1) * gap;
+		float x = cx - rowW * 0.5f + w * 0.5f;
+
+		for (int i = 0; i < total; i++)
+		{
+			const RGBA& c = (i < filled) ? on : off;
+			DRAW_RECT(x, cy, w + 0.003f, h + 0.005f, 0, 0, 0, 200, false);
+			DRAW_RECT(x, cy, w, h, c.R, c.G, c.B, c.A, false);
+			x += w + gap;
+		}
+	}
+
+	static void DrawHudText(const std::string& text, float x, float y, float scale, bool centred)
+	{
+		Game::Print::SetupDraw(GTAfont::Impact, Vector2(scale, scale), centred, false, true);
+		Game::Print::drawstring(text, x, y);
+	}
+
 	static Hash PickExtraModel(const InteractableInstance& inst, size_t index)
 	{
 		if (index < inst.ExtraModelOverride.size() && inst.ExtraModelOverride[index] != 0)
@@ -365,7 +410,9 @@ namespace sub::Spooner::Interactables
 	static int CreateScene(const InteractableInstance& inst, const InteractableStage& stage, bool holdLastFrame, bool applySceneOffset = true)
 	{
 		const Vector3 origin = applySceneOffset ? GetSceneOrigin(inst) : inst.AnchorPos;
-		const float yaw = inst.AnchorRot.z + (applySceneOffset ? inst.Def->SceneHeadingOffset : 0.0f);
+		const float yaw = applySceneOffset
+			? (inst.bSceneBaseValid ? inst.SceneBaseYaw : inst.AnchorRot.z) + inst.Def->SceneHeadingOffset
+			: inst.AnchorRot.z;
 
 		int scene = CREATE_SYNCHRONIZED_SCENE(origin.x, origin.y, origin.z,
 			inst.AnchorRot.x, inst.AnchorRot.y, yaw, 2);
@@ -375,7 +422,7 @@ namespace sub::Spooner::Interactables
 		SET_SYNCHRONIZED_SCENE_HOLD_LAST_FRAME(scene, holdLastFrame);
 		SET_SYNCHRONIZED_SCENE_RATE(scene, stage.SceneRate);
 
-		if (stage.LoopUntilInteract)
+		if (stage.LoopUntilInteract || stage.Looped)
 			SET_SYNCHRONIZED_SCENE_LOOPED(scene, true);
 
 		return scene;
@@ -431,6 +478,71 @@ namespace sub::Spooner::Interactables
 			PlayPropParticipant(inst, p, scene, stage);
 
 		return scene;
+	}
+
+	static bool CalibrateSceneOrigin(InteractableInstance& inst, const char* primaryClip, const char* dict = nullptr)
+	{
+		const char* useDict = (dict && dict[0]) ? dict : inst.Def->AnimDict.c_str();
+		const Vector3 anchorPos = inst.AnchorPos;
+		const Vector3 anchorRot = inst.AnchorRot;
+
+		inst.bSceneBaseValid = false;
+
+		SpoonerEntity probe = EntityManagement::AddProp(inst.Ent.handle.Model().hash, "Scene Calibration");
+		if (!probe.handle.Exists())
+			return false;
+
+		EntityManagement::RemoveEntityFromDb(probe);
+		probe.handle.SetVisible(false);
+		probe.handle.SetIsCollisionEnabled(false);
+		probe.handle.FreezePosition(false);
+		probe.handle.SetPosition(anchorPos);
+		probe.handle.SetRotation(anchorRot);
+
+		const int scene = CREATE_SYNCHRONIZED_SCENE(anchorPos.x, anchorPos.y, anchorPos.z, anchorRot.x, anchorRot.y, anchorRot.z, 2);
+		if (scene == -1)
+		{
+			EntityManagement::DeleteEntity(probe);
+			return false;
+		}
+
+		ENTITY::PLAY_SYNCHRONIZED_ENTITY_ANIM(probe.handle.Handle(), scene, primaryClip, useDict, 1000.0f, -8.0f, 0, 1000.0f);
+
+		Vector3 pos = anchorPos;
+		Vector3 rot = anchorRot;
+		bool moved = false;
+		for (int i = 0; i < 4 && !moved; i++)
+		{
+			WAIT(0);
+			pos = probe.handle.GetPosition();
+			rot = probe.handle.GetRotation();
+			moved = fabsf(pos.x - anchorPos.x) > 0.001f || fabsf(pos.y - anchorPos.y) > 0.001f
+				|| fabsf(pos.z - anchorPos.z) > 0.001f || fabsf(rot.z - anchorRot.z) > 0.01f;
+		}
+
+		EntityManagement::DeleteEntity(probe);
+
+		if (!moved)
+			return true;
+
+		float dYaw = rot.z - anchorRot.z;
+		while (dYaw > 180.0f) dYaw -= 360.0f;
+		while (dYaw < -180.0f) dYaw += 360.0f;
+
+		const float dx = pos.x - anchorPos.x;
+		const float dy = pos.y - anchorPos.y;
+		const float dz = pos.z - anchorPos.z;
+
+		const float phi = -dYaw * 3.14159f / 180.0f;
+		const float rx = dx * cosf(phi) - dy * sinf(phi);
+		const float ry = dx * sinf(phi) + dy * cosf(phi);
+
+		inst.SceneBasePos = Vector3(anchorPos.x - rx, anchorPos.y - ry, anchorPos.z - dz);
+		inst.SceneBaseYaw = anchorRot.z - dYaw;
+		inst.bSceneBaseValid = true;
+
+		Game::Print::PrintBottomLeft(oss_ << "Clip offset: " << dx << " / " << dy << " / " << dz << "  yaw " << dYaw);
+		return true;
 	}
 
 	// ========================================================================
@@ -1006,6 +1118,263 @@ namespace sub::Spooner::Interactables
 			inst.ExtraEnts[JewelSlotEnd].handle.SetVisible(true);
 			inst.ExtraEnts[JewelSlotEnd].handle.SetAlpha(255);
 		}
+	}
+
+	//4E Safe Cracking
+
+	static bool IsStageFinished(const InteractableInstance& inst, const InteractableStage& stage);
+
+	struct SafeCode
+	{
+		int Digits[3];
+		Hash Prop; 
+	};
+
+	static const std::vector<SafeCode> vSafeCodes =
+	{
+		{ { 1, 23, 45 }, SafeCodeProp_01_23_45 },
+	};
+
+	enum SafeStage : size_t
+	{
+		SafeStageEnter, SafeStageIdle, SafeStageTurnRight, SafeStageTurnLeft,
+		SafeStageCorrect, SafeStageWrong, SafeStageOpen, SafeStageExit
+	};
+	enum SafeFlags { SafeFlagLeave = 1, SafeFlagHelpShown = 2, SafeFlagSolved = 4 };
+
+	static const int   SafeDialSize = 100;
+	static const int   SafeDigitCount = 3;
+	static const float SafeStartDial = 50.0f;
+	static const float SafeMeterRange = 30.0f;
+	static const float SafeStepsSlow = 4.0f;
+	static const float SafeStepsNormal = 10.0f;
+	static const float SafeStepsFast = 24.0f;
+	static const DWORD SafeRepeatDelayMs = 250;
+	static const DWORD SafeNormalAfterMs = 600;
+	static const DWORD SafeFastAfterMs = 1500;
+	static const DWORD SafeExitGraceMs = 800;
+	static const float SafeNoteOffsetX = 2.5f;
+
+	static int SafeDialNumber(float value)
+	{
+		int n = (int)floorf(value + 0.5f) % SafeDialSize;
+		return n < 0 ? n + SafeDialSize : n;
+	}
+
+	static int SafeDialDistance(int a, int b)
+	{
+		int d = a - b;
+		if (d < 0) d = -d;
+		return (d > SafeDialSize - d) ? SafeDialSize - d : d;
+	}
+
+	static void SafeWrapDial(float& value)
+	{
+		while (value < 0.0f) value += (float)SafeDialSize;
+		while (value >= (float)SafeDialSize) value -= (float)SafeDialSize;
+	}
+
+	static int SafeReadTurn()
+	{
+		const float axis = GET_DISABLED_CONTROL_NORMAL(0, INPUT_MOVE_LR);
+		if (axis > 0.5f) return 1;
+		if (axis < -0.5f) return -1;
+		return 0;
+	}
+
+	static void SpawnSafeAndCode(InteractableInstance& inst)
+	{
+		inst.VariantIndex = rand() % (int)vSafeCodes.size();
+
+		SpoonerEntity note = EntityManagement::AddProp(vSafeCodes[inst.VariantIndex].Prop, "Safe Code");
+		if (note.handle.Exists())
+		{
+			note.handle.SetPosition(inst.Ent.handle.GetOffsetInWorldCoords(SafeNoteOffsetX, 0.0f, 0.0f));
+			note.handle.SetRotation(inst.Ent.handle.GetRotation());
+		}
+	}
+
+	static void OnStageStart_Safe(InteractableInstance& inst, size_t stageIndex)
+	{
+		MiniGameState& m = inst.Mini;
+
+		if (stageIndex == SafeStageEnter)
+		{
+			m = MiniGameState();
+			m.Value = SafeStartDial;
+
+			CalibrateSceneOrigin(inst, "door_open_succeed_stand_safe");
+
+			m.EnterTime = GET_GAME_TIMER();
+		}
+		else if (stageIndex == SafeStageIdle && !(m.Flags & SafeFlagHelpShown))
+		{
+			Game::CustomHelpText::ShowTimedText("~INPUT_MOVE_LR~ Turn dial~n~~INPUT_JUMP~ Confirm number~n~~INPUT_CONTEXT~ Exit", 8000);
+			m.Flags |= SafeFlagHelpShown;
+		}
+	}
+
+	static void OnStageTick_Safe(InteractableInstance& inst, size_t stageIndex)
+	{
+		MiniGameState& m = inst.Mini;
+		const DWORD now = GET_GAME_TIMER();
+		const DWORD dtMs = (m.LastTick == 0) ? 0 : now - m.LastTick;
+		m.LastTick = now;
+
+		const bool isHub = stageIndex == SafeStageIdle || stageIndex == SafeStageTurnRight || stageIndex == SafeStageTurnLeft;
+		const bool showsHud = isHub || stageIndex == SafeStageCorrect || stageIndex == SafeStageWrong;
+		if (!showsHud || inst.VariantIndex < 0)
+			return;
+
+		DISABLE_CONTROL_ACTION(0, INPUT_MOVE_LR, TRUE);
+		DISABLE_CONTROL_ACTION(0, INPUT_JUMP, TRUE);
+
+		const SafeCode& code = vSafeCodes[inst.VariantIndex];
+		const int target = code.Digits[(m.Step < SafeDigitCount) ? m.Step : SafeDigitCount - 1];
+
+		if (isHub && !(m.Flags & SafeFlagLeave))
+		{
+			if (PAD::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT) && (now - m.EnterTime) > SafeExitGraceMs)
+			{
+				m.NextStage = SafeStageExit;
+				m.Flags |= SafeFlagLeave;
+			}
+			else if (IS_DISABLED_CONTROL_JUST_PRESSED(0, INPUT_JUMP))
+			{
+				const int chosen = SafeDialNumber(m.Value);
+				m.Value = (float)chosen;
+				m.HoldStart = 0;
+
+				if (chosen == target)
+				{
+					m.Score++;
+					m.Step++;
+					m.NextStage = SafeStageCorrect;
+				}
+				else
+				{
+					m.Score = 0;
+					m.Step = 0;
+					m.NextStage = SafeStageWrong;
+				}
+				m.Flags |= SafeFlagLeave;
+			}
+			else
+			{
+				const int turn = SafeReadTurn();
+				const size_t wanted = (turn > 0) ? SafeStageTurnRight : (turn < 0) ? SafeStageTurnLeft : SafeStageIdle;
+
+				if (wanted != stageIndex)
+				{
+					m.Value = (float)SafeDialNumber(m.Value);
+					if (turn != 0)
+					{
+						m.Value += (float)turn;
+						m.HoldStart = now;
+					}
+					else
+					{
+						m.HoldStart = 0;
+					}
+					SafeWrapDial(m.Value);
+
+					m.NextStage = wanted;
+					m.Flags |= SafeFlagLeave;
+				}
+				else if (turn != 0 && (now - m.HoldStart) > SafeRepeatDelayMs)
+				{
+					const DWORD held = now - m.HoldStart;
+					const float speed = (held >= SafeFastAfterMs) ? SafeStepsFast : (held >= SafeNormalAfterMs) ? SafeStepsNormal : SafeStepsSlow;
+					m.Value += (float)turn * speed * ((float)dtMs / 1000.0f);
+					SafeWrapDial(m.Value);
+				}
+			}
+		}
+
+		const int dial = SafeDialNumber(m.Value);
+		const int dist = SafeDialDistance(dial, target);
+		const bool maxed = (dist == 0);
+		float level = 1.0f - (float)dist / SafeMeterRange;
+		if (level < 0.0f) level = 0.0f;
+
+		std::string label = "DIAL ";
+		if (dial < 10) label += "0";
+		label += std::to_string(dial);
+
+		DrawHudText(label, 0.5f, 0.80f, 0.6f, true);
+		DrawMeterBar(0.5f, 0.86f, 0.30f, 0.020f, level, maxed ? RGBA(230, 30, 30, 230) : RGBA(255, 255, 255, 230));
+		DrawScorePips(0.5f, 0.91f, SafeDigitCount, m.Score, 0.012f, RGBA(255, 255, 255, 235), RGBA(40, 40, 40, 200));
+	}
+
+	static bool StageDone_Safe(InteractableInstance& inst, size_t stageIndex)
+	{
+		const bool isHub = stageIndex == SafeStageIdle || stageIndex == SafeStageTurnRight || stageIndex == SafeStageTurnLeft;
+		if (isHub)
+			return (inst.Mini.Flags & SafeFlagLeave) != 0;
+
+		return IsStageFinished(inst, inst.Def->Stages[stageIndex]);
+	}
+
+	static size_t GetNextStage_Safe(InteractableInstance& inst, size_t currentStage)
+	{
+		MiniGameState& m = inst.Mini;
+
+		switch (currentStage)
+		{
+		case SafeStageEnter:
+			return SafeStageIdle;
+
+		case SafeStageIdle:
+		case SafeStageTurnRight:
+		case SafeStageTurnLeft:
+			m.Flags &= ~SafeFlagLeave;
+			return m.NextStage;
+
+		case SafeStageCorrect:
+			return (m.Score >= SafeDigitCount) ? SafeStageOpen : SafeStageIdle;
+
+		case SafeStageWrong:
+			return SafeStageIdle;
+
+		case SafeStageOpen:
+			m.Flags |= SafeFlagSolved;
+			return inst.Def->Stages.size();
+
+		default:
+			return inst.Def->Stages.size();
+		}
+	}
+
+	static void ResolveParticipants_Safe(InteractableInstance& inst, size_t stageIndex, std::vector<SceneParticipant>& participants)
+	{
+		if (stageIndex != SafeStageCorrect && stageIndex != SafeStageWrong)
+			return;
+
+		int n;
+		if (stageIndex == SafeStageCorrect)
+		{
+			n = inst.Mini.Score;
+			if (n < 1) n = 1;
+			if (n > 3) n = 3;
+		}
+		else
+		{
+			n = 1 + rand() % 4;
+		}
+
+		const std::string clip = ((stageIndex == SafeStageCorrect) ? "dial_turn_succeed_" : "dial_turn_fail_") + std::to_string(n);
+
+		for (auto& p : participants)
+		{
+			if (p.Target == AnimTarget::Player)
+				p.ClipName = clip;
+		}
+	}
+
+	static void CustomCleanup_Safe(InteractableInstance& inst)
+	{
+		if (inst.Mini.Flags & SafeFlagSolved)
+			inst.bCleanupDone = true;
 	}
 
 	// ========================================================================
@@ -1741,11 +2110,9 @@ namespace sub::Spooner::Interactables
 			.AnimDict("anim@scripted@player@freemode@cash_dig@heeled@")
 			.AddExtraProp(ExtraProp("Dug Sand", Sand1b)
 				.AttachToPrimaryProp()
-				.SpawnsAtPlacement()
 				.KeepWhenDone())
 			.AddExtraProp(ExtraProp("Ammobox", SandAmmoBox)
 				.AttachToPrimaryProp()
-				.SpawnsAtPlacement()
 				.KeepWhenDone())
 			.AddStage(Stage(60000)
 				.DetachExtraProp(0)
@@ -1767,11 +2134,9 @@ namespace sub::Spooner::Interactables
 			.AnimDict("anim@scripted@player@freemode@cash_dig@heeled@")
 			.AddExtraProp(ExtraProp("Dug Sand", Sand2b)
 				.AttachToPrimaryProp(Vector3(0.0f, 0.0f, 0.0f))
-				.SpawnsAtPlacement()
 				.KeepWhenDone())
 			.AddExtraProp(ExtraProp("Ammobox", SandAmmoBox)
 				.AttachToPrimaryProp()
-				.SpawnsAtPlacement()
 				.KeepWhenDone())
 			.AddStage(Stage(60000)
 				.DetachExtraProp(0)
@@ -1823,6 +2188,37 @@ namespace sub::Spooner::Interactables
 			.StandOffset(0.0f, -0.85f, 1.15f)
 			.InteractRange(1.00f)
 			.SlideToMark(8.0f, -1.0f);
+	}
+
+	static Interactable MakeCrackSafe()
+	{
+		return Interactable("Crack Safe", SafeProp)
+			.AnimDict("mini@safe_cracking")
+			.AddExtraProp(ExtraProp("Opened Container", SafePropOpen)
+				.AttachToPrimaryProp()
+				.StartsHidden()
+				.KeepWhenDone())
+			.AddStage(Stage(6000).PlayerClip("step_into"))
+			.AddStage(Stage(NoTimeout).PlayerClip("idle_base").LoopsUntilDone())
+			.AddStage(Stage(NoTimeout).PlayerClip("dial_turn_clock_normal").LoopsUntilDone())
+			.AddStage(Stage(NoTimeout).PlayerClip("dial_turn_anti_normal").LoopsUntilDone())
+			.AddStage(Stage(6000).PlayerClip("dial_turn_succeed_1"))
+			.AddStage(Stage(6000).PlayerClip("dial_turn_fail_1"))
+			.AddStage(Stage(10000).PlayerClip("door_open_succeed_stand").PrimaryPropClip("door_open_succeed_stand_safe"))
+			.AddStage(Stage(6000).PlayerClip("step_out"))
+			.KeepPropsWhenDone()
+			.StandOffset(0.0f, -0.90f, 1.0f)
+			.InteractRange(0.50f)
+			.SlideToMark(8.0f, -1.0f)
+			.UnarmedDuringScene()
+			.Repeatable()
+			.OnSpawn(&SpawnSafeAndCode)
+			.OnStageStart(&OnStageStart_Safe)
+			.OnStageTick(&OnStageTick_Safe)
+			.StageEndsWhen(&StageDone_Safe)
+			.PickNextStage(&GetNextStage_Safe)
+			.ResolveParticipants(&ResolveParticipants_Safe)
+			.OnCleanup(&CustomCleanup_Safe);
 	}
 
 	std::vector<InteractableDefinition> vInteractables =
@@ -1886,6 +2282,8 @@ namespace sub::Spooner::Interactables
 
 		MakeTreasureChest1(),
 		MakeTreasureChest2(),
+
+		MakeCrackSafe(),
 	};
 
 	std::vector<InteractableInstance> vActiveInteractables;
@@ -2309,7 +2707,11 @@ namespace sub::Spooner::Interactables
 				const InteractableStage& stage = inst.Def->Stages[inst.CurrentStage];
 
 				bool stageShouldEnd;
-				if (stage.LoopUntilInteract)
+				if (inst.Def->StageDone)
+				{
+					stageShouldEnd = inst.Def->StageDone(inst, inst.CurrentStage);
+				}
+				else if (stage.LoopUntilInteract)
 				{
 					bool pastGracePeriod = (GET_GAME_TIMER() - inst.ActivationTime) > 500;
 					stageShouldEnd = pastGracePeriod && PAD::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT);
