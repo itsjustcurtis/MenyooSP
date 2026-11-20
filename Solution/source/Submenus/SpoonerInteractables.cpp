@@ -167,9 +167,14 @@ namespace sub::Spooner::Interactables
 	static const Hash TreasureChestCoinpile = GET_HASH_KEY("h4_prop_h4_gold_pile_01a");
 	static const Hash TreasureChestCoin = GET_HASH_KEY("h4_prop_h4_gold_coin_01a");
 
-	static const Hash SafeProp = GET_HASH_KEY("xm3_prop_xm3_safe_01a");
-	static const Hash SafePropOpen = GET_HASH_KEY("xm3_prop_xm3_safe_01b");
+	static const Hash SafeProp = GET_HASH_KEY("p_v_43_safe_s");
+	static const Hash SafePropBlack = GET_HASH_KEY("sf_prop_v_43_safe_s_bk_01a");
+	static const Hash SafePropGold = GET_HASH_KEY("sf_prop_v_43_safe_s_gd_01a");
 	static const Hash SafeCodeProp_01_23_45 = GET_HASH_KEY("xm3_prop_xm3_code_01_23_45");
+	static const Hash HeistSafeCayoPerico = GET_HASH_KEY("h4_prop_h4_safe_01a");
+	static const Hash HeistSafeDrugWars = GET_HASH_KEY("xm3_prop_xm3_safe_01a");
+	static const Hash HeistFileCylinder = GET_HASH_KEY("h4_prop_h4_file_cylinder_01a");
+	static const Hash HeistCashBond = GET_HASH_KEY("h4_prop_h4_cash_bon_01a");
 
 	// ========================================================================
 	//  2. WORN-BAG MATCHING (slot 9 = Story Mode TASK, slot 5 = Online HAND)
@@ -540,8 +545,6 @@ namespace sub::Spooner::Interactables
 		inst.SceneBasePos = Vector3(anchorPos.x - rx, anchorPos.y - ry, anchorPos.z - dz);
 		inst.SceneBaseYaw = anchorRot.z - dYaw;
 		inst.bSceneBaseValid = true;
-
-		Game::Print::PrintBottomLeft(oss_ << "Clip offset: " << dx << " / " << dy << " / " << dz << "  yaw " << dYaw);
 		return true;
 	}
 
@@ -1121,19 +1124,7 @@ namespace sub::Spooner::Interactables
 	}
 
 	//4E Safe Cracking
-
 	static bool IsStageFinished(const InteractableInstance& inst, const InteractableStage& stage);
-
-	struct SafeCode
-	{
-		int Digits[3];
-		Hash Prop; 
-	};
-
-	static const std::vector<SafeCode> vSafeCodes =
-	{
-		{ { 1, 23, 45 }, SafeCodeProp_01_23_45 },
-	};
 
 	enum SafeStage : size_t
 	{
@@ -1142,37 +1133,12 @@ namespace sub::Spooner::Interactables
 	};
 	enum SafeFlags { SafeFlagLeave = 1, SafeFlagHelpShown = 2, SafeFlagSolved = 4 };
 
-	static const int   SafeDialSize = 100;
-	static const int   SafeDigitCount = 3;
-	static const float SafeStartDial = 50.0f;
-	static const float SafeMeterRange = 30.0f;
-	static const float SafeStepsSlow = 4.0f;
-	static const float SafeStepsNormal = 10.0f;
-	static const float SafeStepsFast = 24.0f;
-	static const DWORD SafeRepeatDelayMs = 250;
-	static const DWORD SafeNormalAfterMs = 600;
-	static const DWORD SafeFastAfterMs = 1500;
+	static const int SafeInputCorrect = INPUT_JUMP;
+	static const int SafeInputFail = INPUT_VEH_DUCK;
+	static const int SafeInputOpen = INPUT_ATTACK;
+	static const int SafeInputExit = INPUT_CONTEXT;
 	static const DWORD SafeExitGraceMs = 800;
-	static const float SafeNoteOffsetX = 2.5f;
-
-	static int SafeDialNumber(float value)
-	{
-		int n = (int)floorf(value + 0.5f) % SafeDialSize;
-		return n < 0 ? n + SafeDialSize : n;
-	}
-
-	static int SafeDialDistance(int a, int b)
-	{
-		int d = a - b;
-		if (d < 0) d = -d;
-		return (d > SafeDialSize - d) ? SafeDialSize - d : d;
-	}
-
-	static void SafeWrapDial(float& value)
-	{
-		while (value < 0.0f) value += (float)SafeDialSize;
-		while (value >= (float)SafeDialSize) value -= (float)SafeDialSize;
-	}
+	static const int SafeClipVariants = 4;
 
 	static int SafeReadTurn()
 	{
@@ -1182,16 +1148,10 @@ namespace sub::Spooner::Interactables
 		return 0;
 	}
 
-	static void SpawnSafeAndCode(InteractableInstance& inst)
+	static void SafeRequestStage(MiniGameState& m, size_t stage)
 	{
-		inst.VariantIndex = rand() % (int)vSafeCodes.size();
-
-		SpoonerEntity note = EntityManagement::AddProp(vSafeCodes[inst.VariantIndex].Prop, "Safe Code");
-		if (note.handle.Exists())
-		{
-			note.handle.SetPosition(inst.Ent.handle.GetOffsetInWorldCoords(SafeNoteOffsetX, 0.0f, 0.0f));
-			note.handle.SetRotation(inst.Ent.handle.GetRotation());
-		}
+		m.NextStage = stage;
+		m.Flags |= SafeFlagLeave;
 	}
 
 	static void OnStageStart_Safe(InteractableInstance& inst, size_t stageIndex)
@@ -1201,7 +1161,6 @@ namespace sub::Spooner::Interactables
 		if (stageIndex == SafeStageEnter)
 		{
 			m = MiniGameState();
-			m.Value = SafeStartDial;
 
 			CalibrateSceneOrigin(inst, "door_open_succeed_stand_safe");
 
@@ -1209,101 +1168,49 @@ namespace sub::Spooner::Interactables
 		}
 		else if (stageIndex == SafeStageIdle && !(m.Flags & SafeFlagHelpShown))
 		{
-			Game::CustomHelpText::ShowTimedText("~INPUT_MOVE_LR~ Turn dial~n~~INPUT_JUMP~ Confirm number~n~~INPUT_CONTEXT~ Exit", 8000);
+			Game::CustomHelpText::ShowTimedText(
+				"~INPUT_MOVE_LR~ Turn dial~n~~INPUT_JUMP~ Correct~n~~INPUT_VEH_DUCK~ Fail~n~~INPUT_ATTACK~ Open safe~n~~INPUT_CONTEXT~ Exit", 10000);
 			m.Flags |= SafeFlagHelpShown;
 		}
 	}
 
 	static void OnStageTick_Safe(InteractableInstance& inst, size_t stageIndex)
 	{
-		MiniGameState& m = inst.Mini;
-		const DWORD now = GET_GAME_TIMER();
-		const DWORD dtMs = (m.LastTick == 0) ? 0 : now - m.LastTick;
-		m.LastTick = now;
-
-		const bool isHub = stageIndex == SafeStageIdle || stageIndex == SafeStageTurnRight || stageIndex == SafeStageTurnLeft;
-		const bool showsHud = isHub || stageIndex == SafeStageCorrect || stageIndex == SafeStageWrong;
-		if (!showsHud || inst.VariantIndex < 0)
-			return;
-
 		DISABLE_CONTROL_ACTION(0, INPUT_MOVE_LR, TRUE);
 		DISABLE_CONTROL_ACTION(0, INPUT_JUMP, TRUE);
 
-		const SafeCode& code = vSafeCodes[inst.VariantIndex];
-		const int target = code.Digits[(m.Step < SafeDigitCount) ? m.Step : SafeDigitCount - 1];
+		const bool isHub = stageIndex == SafeStageIdle || stageIndex == SafeStageTurnRight || stageIndex == SafeStageTurnLeft;
+		MiniGameState& m = inst.Mini;
+		if (!isHub || (m.Flags & SafeFlagLeave))
+			return;
 
-		if (isHub && !(m.Flags & SafeFlagLeave))
+		const DWORD now = GET_GAME_TIMER();
+
+		if (PAD::IS_CONTROL_JUST_PRESSED(0, SafeInputExit) && (now - m.EnterTime) > SafeExitGraceMs)
 		{
-			if (PAD::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT) && (now - m.EnterTime) > SafeExitGraceMs)
-			{
-				m.NextStage = SafeStageExit;
-				m.Flags |= SafeFlagLeave;
-			}
-			else if (IS_DISABLED_CONTROL_JUST_PRESSED(0, INPUT_JUMP))
-			{
-				const int chosen = SafeDialNumber(m.Value);
-				m.Value = (float)chosen;
-				m.HoldStart = 0;
-
-				if (chosen == target)
-				{
-					m.Score++;
-					m.Step++;
-					m.NextStage = SafeStageCorrect;
-				}
-				else
-				{
-					m.Score = 0;
-					m.Step = 0;
-					m.NextStage = SafeStageWrong;
-				}
-				m.Flags |= SafeFlagLeave;
-			}
-			else
-			{
-				const int turn = SafeReadTurn();
-				const size_t wanted = (turn > 0) ? SafeStageTurnRight : (turn < 0) ? SafeStageTurnLeft : SafeStageIdle;
-
-				if (wanted != stageIndex)
-				{
-					m.Value = (float)SafeDialNumber(m.Value);
-					if (turn != 0)
-					{
-						m.Value += (float)turn;
-						m.HoldStart = now;
-					}
-					else
-					{
-						m.HoldStart = 0;
-					}
-					SafeWrapDial(m.Value);
-
-					m.NextStage = wanted;
-					m.Flags |= SafeFlagLeave;
-				}
-				else if (turn != 0 && (now - m.HoldStart) > SafeRepeatDelayMs)
-				{
-					const DWORD held = now - m.HoldStart;
-					const float speed = (held >= SafeFastAfterMs) ? SafeStepsFast : (held >= SafeNormalAfterMs) ? SafeStepsNormal : SafeStepsSlow;
-					m.Value += (float)turn * speed * ((float)dtMs / 1000.0f);
-					SafeWrapDial(m.Value);
-				}
-			}
+			SafeRequestStage(m, SafeStageExit);
 		}
-
-		const int dial = SafeDialNumber(m.Value);
-		const int dist = SafeDialDistance(dial, target);
-		const bool maxed = (dist == 0);
-		float level = 1.0f - (float)dist / SafeMeterRange;
-		if (level < 0.0f) level = 0.0f;
-
-		std::string label = "DIAL ";
-		if (dial < 10) label += "0";
-		label += std::to_string(dial);
-
-		DrawHudText(label, 0.5f, 0.80f, 0.6f, true);
-		DrawMeterBar(0.5f, 0.86f, 0.30f, 0.020f, level, maxed ? RGBA(230, 30, 30, 230) : RGBA(255, 255, 255, 230));
-		DrawScorePips(0.5f, 0.91f, SafeDigitCount, m.Score, 0.012f, RGBA(255, 255, 255, 235), RGBA(40, 40, 40, 200));
+		else if (PAD::IS_CONTROL_JUST_PRESSED(0, SafeInputOpen))
+		{
+			SafeRequestStage(m, SafeStageOpen);
+		}
+		else if (IS_DISABLED_CONTROL_JUST_PRESSED(0, SafeInputCorrect))
+		{
+			m.Score++;
+			SafeRequestStage(m, SafeStageCorrect);
+		}
+		else if (PAD::IS_CONTROL_JUST_PRESSED(0, SafeInputFail))
+		{
+			m.Step++;
+			SafeRequestStage(m, SafeStageWrong);
+		}
+		else
+		{
+			const int turn = SafeReadTurn();
+			const size_t wanted = (turn > 0) ? SafeStageTurnRight : (turn < 0) ? SafeStageTurnLeft : SafeStageIdle;
+			if (wanted != stageIndex)
+				SafeRequestStage(m, wanted);
+		}
 	}
 
 	static bool StageDone_Safe(InteractableInstance& inst, size_t stageIndex)
@@ -1331,8 +1238,6 @@ namespace sub::Spooner::Interactables
 			return m.NextStage;
 
 		case SafeStageCorrect:
-			return (m.Score >= SafeDigitCount) ? SafeStageOpen : SafeStageIdle;
-
 		case SafeStageWrong:
 			return SafeStageIdle;
 
@@ -1350,17 +1255,9 @@ namespace sub::Spooner::Interactables
 		if (stageIndex != SafeStageCorrect && stageIndex != SafeStageWrong)
 			return;
 
-		int n;
-		if (stageIndex == SafeStageCorrect)
-		{
-			n = inst.Mini.Score;
-			if (n < 1) n = 1;
-			if (n > 3) n = 3;
-		}
-		else
-		{
-			n = 1 + rand() % 4;
-		}
+		int count = (stageIndex == SafeStageCorrect) ? inst.Mini.Score : inst.Mini.Step;
+		if (count < 1) count = 1;
+		const int n = ((count - 1) % SafeClipVariants) + 1;
 
 		const std::string clip = ((stageIndex == SafeStageCorrect) ? "dial_turn_succeed_" : "dial_turn_fail_") + std::to_string(n);
 
@@ -1375,6 +1272,183 @@ namespace sub::Spooner::Interactables
 	{
 		if (inst.Mini.Flags & SafeFlagSolved)
 			inst.bCleanupDone = true;
+	}
+
+	//4F Heist Safe Cracking
+	enum HeistSafeStage : size_t
+	{
+		HeistStageEnter, HeistStageIdle, HeistStageTurnRight, HeistStageTurnLeft,
+		HeistStageBonds, HeistStageCylinder, HeistStageFail, HeistStageOpen, HeistStageExit
+	};
+	enum HeistSafeFlags { HeistFlagBond = 8, HeistFlagCylinder = 16 };
+
+	static const size_t HeistSlotBond = 1;
+	static const size_t HeistSlotCylinder = 2;
+	static const bool HeistOpensDoorAfterSuccess = true;
+
+	static const int HeistInputBonds = INPUT_ATTACK;
+	static const int HeistInputCylinder = INPUT_AIM;
+
+	static_assert((size_t)HeistStageIdle == (size_t)SafeStageIdle
+		&& (size_t)HeistStageTurnRight == (size_t)SafeStageTurnRight
+		&& (size_t)HeistStageTurnLeft == (size_t)SafeStageTurnLeft, "heist safe hub stages must match the first safe's");
+
+	static void SpawnHeistSafeItem(InteractableInstance& inst, size_t slot)
+	{
+		for (size_t s : { HeistSlotBond, HeistSlotCylinder })
+		{
+			if (s < inst.ExtraEnts.size() && inst.ExtraEnts[s].handle.Exists())
+				EntityManagement::DeleteEntity(inst.ExtraEnts[s]);
+		}
+
+		if (slot >= inst.ExtraEnts.size())
+			return;
+
+		const ExtraPropDef& def = inst.Def->ExtraProps[slot];
+		SpoonerEntity e = EntityManagement::AddProp(def.PropModel, def.Label);
+		if (e.handle.Exists())
+		{
+			e.handle.SetIsCollisionEnabled(false);
+			e.handle.SetPosition(inst.AnchorPos);
+			e.handle.SetRotation(inst.AnchorRot);
+			EntityManagement::RemoveEntityFromDb(e);
+		}
+		inst.ExtraEnts[slot] = e;
+	}
+
+	static void OnStageStart_HeistSafe(InteractableInstance& inst, size_t stageIndex)
+	{
+		MiniGameState& m = inst.Mini;
+
+		switch (stageIndex)
+		{
+		case HeistStageEnter:
+			m = MiniGameState();
+			CalibrateSceneOrigin(inst, "enter_safe");
+			m.EnterTime = GET_GAME_TIMER();
+			break;
+
+		case HeistStageIdle:
+			if (!(m.Flags & SafeFlagHelpShown))
+			{
+				Game::CustomHelpText::ShowTimedText(
+					"~INPUT_MOVE_LR~ Turn dial~n~~INPUT_ATTACK~ Take bonds (ends)~n~~INPUT_AIM~ Take cylinder (ends)~n~~INPUT_VEH_DUCK~ Fail~n~~INPUT_CONTEXT~ Exit", 10000);
+				m.Flags |= SafeFlagHelpShown;
+			}
+			break;
+
+		case HeistStageOpen:
+			if (m.Flags & HeistFlagBond)
+				SpawnHeistSafeItem(inst, HeistSlotBond);
+			else if (m.Flags & HeistFlagCylinder)
+				SpawnHeistSafeItem(inst, HeistSlotCylinder);
+			break;
+		}
+	}
+
+	static void OnStageTick_HeistSafe(InteractableInstance& inst, size_t stageIndex)
+	{
+		DISABLE_CONTROL_ACTION(0, INPUT_MOVE_LR, TRUE);
+		DISABLE_CONTROL_ACTION(0, INPUT_ATTACK, TRUE);
+		DISABLE_CONTROL_ACTION(0, INPUT_AIM, TRUE);
+		DISABLE_CONTROL_ACTION(0, INPUT_MELEE_ATTACK_LIGHT, TRUE);
+		DISABLE_CONTROL_ACTION(0, INPUT_MELEE_ATTACK_HEAVY, TRUE);
+		DISABLE_CONTROL_ACTION(0, INPUT_MELEE_ATTACK_ALTERNATE, TRUE);
+
+		const bool isHub = stageIndex == HeistStageIdle || stageIndex == HeistStageTurnRight || stageIndex == HeistStageTurnLeft;
+		MiniGameState& m = inst.Mini;
+		if (!isHub || (m.Flags & SafeFlagLeave))
+			return;
+
+		const DWORD now = GET_GAME_TIMER();
+
+		if (PAD::IS_CONTROL_JUST_PRESSED(0, SafeInputExit) && (now - m.EnterTime) > SafeExitGraceMs)
+		{
+			SafeRequestStage(m, HeistStageExit);
+		}
+		else if (IS_DISABLED_CONTROL_JUST_PRESSED(0, HeistInputBonds))
+		{
+			m.Flags = (m.Flags & ~HeistFlagCylinder) | HeistFlagBond;
+			SafeRequestStage(m, HeistStageOpen);
+		}
+		else if (IS_DISABLED_CONTROL_JUST_PRESSED(0, HeistInputCylinder))
+		{
+			m.Flags = (m.Flags & ~HeistFlagBond) | HeistFlagCylinder;
+			SafeRequestStage(m, HeistStageOpen);
+		}
+		else if (PAD::IS_CONTROL_JUST_PRESSED(0, SafeInputFail))
+		{
+			SafeRequestStage(m, HeistStageFail);
+		}
+		else
+		{
+			const int turn = SafeReadTurn();
+			const size_t wanted = (turn > 0) ? HeistStageTurnRight : (turn < 0) ? HeistStageTurnLeft : HeistStageIdle;
+			if (wanted != stageIndex)
+				SafeRequestStage(m, wanted);
+		}
+	}
+
+	static size_t GetNextStage_HeistSafe(InteractableInstance& inst, size_t currentStage)
+	{
+		MiniGameState& m = inst.Mini;
+
+		switch (currentStage)
+		{
+		case HeistStageEnter:
+			return HeistStageIdle;
+
+		case HeistStageIdle:
+		case HeistStageTurnRight:
+		case HeistStageTurnLeft:
+			m.Flags &= ~SafeFlagLeave;
+			return m.NextStage;
+
+		case HeistStageOpen:
+			if (m.Flags & HeistFlagBond)
+				return HeistStageBonds;
+			else if (m.Flags & HeistFlagCylinder)
+				return HeistStageCylinder;
+
+			m.Flags |= SafeFlagSolved;
+			return inst.Def->Stages.size();
+
+		case HeistStageBonds:
+		case HeistStageCylinder:
+			m.Flags |= SafeFlagSolved;
+			return inst.Def->Stages.size();
+
+		case HeistStageFail:
+			return HeistStageIdle;
+
+		default:
+			return inst.Def->Stages.size();
+		}
+	}
+
+	static void ResolveParticipants_HeistSafe(InteractableInstance& inst, size_t stageIndex, std::vector<SceneParticipant>& participants)
+	{
+		if (stageIndex != HeistStageOpen)
+			return;
+
+		if (inst.Mini.Flags & HeistFlagBond)
+			participants.push_back({ AnimTarget::ExtraProp, "door_open_cash_bond", (int)HeistSlotBond });
+		else if (inst.Mini.Flags & HeistFlagCylinder)
+			participants.push_back({ AnimTarget::ExtraProp, "door_open_file_cylinder", (int)HeistSlotCylinder });
+	}
+
+	static Stage MakeHeistSafeStage(const std::string& action, int timeoutMs, bool looped)
+	{
+		Stage stage = Stage(timeoutMs)
+			.PlayerClip((action + "_player").c_str())
+			.PrimaryPropClip((action + "_safe").c_str())
+			.ExtraPropClip(0, (action + "_bag").c_str())
+			.Facial((action + "_player_facial").c_str());
+
+		if (looped)
+			stage.LoopsUntilDone();
+
+		return stage;
 	}
 
 	// ========================================================================
@@ -2091,6 +2165,7 @@ namespace sub::Spooner::Interactables
 				.AttachToPlayer(AttachBone::RightWrist)
 				.KeepWhenDone())
 			.AddStage(Stage(60000)
+				.DetachExtraProp(0)
 				.PlayerClip("dog_food_male_player")
 				.Facial("dog_food_male_player_facial")
 				.ExtraPropClip(1, "dog_food_male_foodcan")
@@ -2194,10 +2269,32 @@ namespace sub::Spooner::Interactables
 	{
 		return Interactable("Crack Safe", SafeProp)
 			.AnimDict("mini@safe_cracking")
-			.AddExtraProp(ExtraProp("Opened Container", SafePropOpen)
-				.AttachToPrimaryProp()
-				.StartsHidden()
-				.KeepWhenDone())
+			.AddStage(Stage(6000).PlayerClip("step_into"))
+			.AddStage(Stage(NoTimeout).PlayerClip("idle_base").LoopsUntilDone())
+			.AddStage(Stage(NoTimeout).PlayerClip("dial_turn_clock_normal").LoopsUntilDone())
+			.AddStage(Stage(NoTimeout).PlayerClip("dial_turn_anti_normal").LoopsUntilDone())
+			.AddStage(Stage(6000).PlayerClip("dial_turn_succeed_1"))
+			.AddStage(Stage(6000).PlayerClip("dial_turn_fail_1"))
+			.AddStage(Stage(10000).PlayerClip("door_open_succeed_stand").PrimaryPropClip("door_open_succeed_stand_safe"))
+			.AddStage(Stage(6000).PlayerClip("step_out")) 
+			.KeepPropsWhenDone()
+			.StandOffset(0.0f, -0.90f, 0.20f)
+			.InteractRange(0.50f)
+			.SlideToMark(8.0f, -1.0f)
+			.UnarmedDuringScene()
+			.Repeatable()
+			.OnStageStart(&OnStageStart_Safe)
+			.OnStageTick(&OnStageTick_Safe)
+			.StageEndsWhen(&StageDone_Safe)
+			.PickNextStage(&GetNextStage_Safe)
+			.ResolveParticipants(&ResolveParticipants_Safe)
+			.OnCleanup(&CustomCleanup_Safe);
+	}
+
+	static Interactable MakeCrackSafe2()
+	{
+		return Interactable("Crack Safe 2", SafePropBlack)
+			.AnimDict("mini@safe_cracking")
 			.AddStage(Stage(6000).PlayerClip("step_into"))
 			.AddStage(Stage(NoTimeout).PlayerClip("idle_base").LoopsUntilDone())
 			.AddStage(Stage(NoTimeout).PlayerClip("dial_turn_clock_normal").LoopsUntilDone())
@@ -2207,17 +2304,106 @@ namespace sub::Spooner::Interactables
 			.AddStage(Stage(10000).PlayerClip("door_open_succeed_stand").PrimaryPropClip("door_open_succeed_stand_safe"))
 			.AddStage(Stage(6000).PlayerClip("step_out"))
 			.KeepPropsWhenDone()
-			.StandOffset(0.0f, -0.90f, 1.0f)
+			.StandOffset(0.0f, -0.90f, 0.20f)
 			.InteractRange(0.50f)
 			.SlideToMark(8.0f, -1.0f)
 			.UnarmedDuringScene()
 			.Repeatable()
-			.OnSpawn(&SpawnSafeAndCode)
 			.OnStageStart(&OnStageStart_Safe)
 			.OnStageTick(&OnStageTick_Safe)
 			.StageEndsWhen(&StageDone_Safe)
 			.PickNextStage(&GetNextStage_Safe)
 			.ResolveParticipants(&ResolveParticipants_Safe)
+			.OnCleanup(&CustomCleanup_Safe);
+	}
+
+	static Interactable MakeCrackSafe3()
+	{
+		return Interactable("Crack Safe 3", SafePropGold)
+			.AnimDict("mini@safe_cracking")
+			.AddStage(Stage(6000).PlayerClip("step_into"))
+			.AddStage(Stage(NoTimeout).PlayerClip("idle_base").LoopsUntilDone())
+			.AddStage(Stage(NoTimeout).PlayerClip("dial_turn_clock_normal").LoopsUntilDone())
+			.AddStage(Stage(NoTimeout).PlayerClip("dial_turn_anti_normal").LoopsUntilDone())
+			.AddStage(Stage(6000).PlayerClip("dial_turn_succeed_1"))
+			.AddStage(Stage(6000).PlayerClip("dial_turn_fail_1"))
+			.AddStage(Stage(10000).PlayerClip("door_open_succeed_stand").PrimaryPropClip("door_open_succeed_stand_safe"))
+			.AddStage(Stage(6000).PlayerClip("step_out"))
+			.KeepPropsWhenDone()
+			.StandOffset(0.0f, -0.90f, 0.20f)
+			.InteractRange(0.50f)
+			.SlideToMark(8.0f, -1.0f)
+			.UnarmedDuringScene()
+			.Repeatable()
+			.OnStageStart(&OnStageStart_Safe)
+			.OnStageTick(&OnStageTick_Safe)
+			.StageEndsWhen(&StageDone_Safe)
+			.PickNextStage(&GetNextStage_Safe)
+			.ResolveParticipants(&ResolveParticipants_Safe)
+			.OnCleanup(&CustomCleanup_Safe);
+	}
+
+	static Interactable MakeCrackHeistSafe1()
+	{
+		return Interactable("Crack Safe (Cayo Perico)", HeistSafeCayoPerico)
+			.AnimDict("anim@scripted@heist@ig15_safe_crack@male@")
+			.AddExtraProp(ExtraProp("Duffel Bag", BagFallback).MatchWornBag().AttachToPlayer())
+			.AddExtraProp(ExtraProp("Cash Bond", HeistCashBond).SpawnedByHook())
+			.AddExtraProp(ExtraProp("File Cylinder", HeistFileCylinder).SpawnedByHook())
+			.AddStage(MakeHeistSafeStage("enter", 8000, false))
+			.AddStage(MakeHeistSafeStage("idle", NoTimeout, true))
+			.AddStage(MakeHeistSafeStage("input_safe_code_right", NoTimeout, true))
+			.AddStage(MakeHeistSafeStage("input_safe_code_left", NoTimeout, true))
+			.AddStage(MakeHeistSafeStage("success_with_stack_bonds", 20000, false)
+				.ExtraPropClip(HeistSlotBond, "success_with_stack_bonds_cash_bond"))
+			.AddStage(MakeHeistSafeStage("success_with_metal_cylinder", 20000, false)
+				.ExtraPropClip(HeistSlotCylinder, "success_with_metal_cylinder_file_cylinder"))
+			.AddStage(MakeHeistSafeStage("fail", 10000, false))
+			.AddStage(MakeHeistSafeStage("door_open", 20000, false))
+			.AddStage(MakeHeistSafeStage("exit", 8000, false))
+			.KeepPropsWhenDone()
+			.StandOffset(0.0f, -0.90f, 1.0f)
+			.InteractRange(0.50f)
+			.SlideToMark(8.0f, -1.0f)
+			.UnarmedDuringScene()
+			.Repeatable()
+			.OnStageStart(&OnStageStart_HeistSafe)
+			.OnStageTick(&OnStageTick_HeistSafe)
+			.StageEndsWhen(&StageDone_Safe)
+			.PickNextStage(&GetNextStage_HeistSafe)
+			.ResolveParticipants(&ResolveParticipants_HeistSafe)
+			.OnCleanup(&CustomCleanup_Safe);
+	}
+
+	static Interactable MakeCrackHeistSafe2()
+	{
+		return Interactable("Crack Safe (Drug Wars)", HeistSafeDrugWars)
+			.AnimDict("anim@scripted@heist@ig15_safe_crack@male@")
+			.AddExtraProp(ExtraProp("Duffel Bag", BagFallback).MatchWornBag().AttachToPlayer())
+			.AddExtraProp(ExtraProp("Cash Bond", HeistCashBond).SpawnedByHook())
+			.AddExtraProp(ExtraProp("File Cylinder", HeistFileCylinder).SpawnedByHook())
+			.AddStage(MakeHeistSafeStage("enter", 8000, false))
+			.AddStage(MakeHeistSafeStage("idle", NoTimeout, true))
+			.AddStage(MakeHeistSafeStage("input_safe_code_right", NoTimeout, true))
+			.AddStage(MakeHeistSafeStage("input_safe_code_left", NoTimeout, true))
+			.AddStage(MakeHeistSafeStage("success_with_stack_bonds", 20000, false)
+				.ExtraPropClip(HeistSlotBond, "success_with_stack_bonds_cash_bond"))
+			.AddStage(MakeHeistSafeStage("success_with_metal_cylinder", 20000, false)
+				.ExtraPropClip(HeistSlotCylinder, "success_with_metal_cylinder_file_cylinder"))
+			.AddStage(MakeHeistSafeStage("fail", 10000, false))
+			.AddStage(MakeHeistSafeStage("door_open", 20000, false))
+			.AddStage(MakeHeistSafeStage("exit", 8000, false))
+			.KeepPropsWhenDone()
+			.StandOffset(0.0f, -0.90f, 1.0f)
+			.InteractRange(0.50f)
+			.SlideToMark(8.0f, -1.0f)
+			.UnarmedDuringScene()
+			.Repeatable()
+			.OnStageStart(&OnStageStart_HeistSafe)
+			.OnStageTick(&OnStageTick_HeistSafe)
+			.StageEndsWhen(&StageDone_Safe)
+			.PickNextStage(&GetNextStage_HeistSafe)
+			.ResolveParticipants(&ResolveParticipants_HeistSafe)
 			.OnCleanup(&CustomCleanup_Safe);
 	}
 
@@ -2284,6 +2470,10 @@ namespace sub::Spooner::Interactables
 		MakeTreasureChest2(),
 
 		MakeCrackSafe(),
+		MakeCrackSafe2(),
+		MakeCrackSafe3(),
+		MakeCrackHeistSafe1(),
+		MakeCrackHeistSafe2(),
 	};
 
 	std::vector<InteractableInstance> vActiveInteractables;
