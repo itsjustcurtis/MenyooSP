@@ -156,6 +156,7 @@ namespace sub::Spooner::Interactables
 	static const Hash DogBowlFull = GET_HASH_KEY("m25_1_prop_m51_dog_bowl_full");
 	static const Hash DogBowlEmpty = GET_HASH_KEY("m25_1_prop_m51_dog_bowl_empty");
 	static const Hash DogFoodCan = GET_HASH_KEY("m25_1_prop_m51_dogfoodcan_02a");
+	static const Hash DogFoodCanEmpty = GET_HASH_KEY("m25_1_prop_m51_dogfoodcan_01a");
 
 	static const Hash Sand1a = GET_HASH_KEY("tr_prop_tr_sand_01a");
 	static const Hash Sand1b = GET_HASH_KEY("tr_prop_tr_sand_01b");
@@ -2156,12 +2157,14 @@ namespace sub::Spooner::Interactables
 	static Interactable MakeFillDogBowl()
 	{
 		return Interactable("Fill Dog Bowl", DogBowlEmpty)
-			.AnimDict("anim@scripted@tycoon@bt1@ig5_dog_food@male@")
+			.AnimDict("anim@scripted@tycoon@bt1@ig5_dog_food_v2@male@")
 			.AddExtraProp(ExtraProp("Full Dog Bowl", DogBowlFull)
 				.AttachToPrimaryProp()
-				.StartsHidden()
 				.KeepWhenDone())
 			.AddExtraProp(ExtraProp("Food Can", DogFoodCan)
+				.AttachToPlayer(AttachBone::RightWrist)
+				.KeepWhenDone())
+			.AddExtraProp(ExtraProp("Food Can", DogFoodCanEmpty)
 				.AttachToPlayer(AttachBone::RightWrist)
 				.KeepWhenDone())
 			.AddStage(Stage(60000)
@@ -2169,9 +2172,9 @@ namespace sub::Spooner::Interactables
 				.PlayerClip("dog_food_male_player")
 				.Facial("dog_food_male_player_facial")
 				.ExtraPropClip(1, "dog_food_male_foodcan")
-				.PrimaryPropClip("dog_food_male_empty_bowl"))
-			.AddEndState(EndState::Primary().Alpha(0).Collision(CollisionState::Off))
-			.AddEndState(EndState::Extra(0).Alpha(255).Collision(CollisionState::On).Visibility(VisibilityState::Shown))
+				.ExtraPropClip(0, "dog_food_male_full_bowl")
+				.PrimaryPropClip("dog_food_male_empty_bowl")
+				.ExtraPropClip(2, "dog_food_male_foodcan_empty"))
 			.StandOffset(0.0f, 0.85f, 1.0f)
 			.InteractRange(0.50f)
 			.KeepPropsWhenDone()
