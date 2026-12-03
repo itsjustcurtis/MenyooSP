@@ -249,6 +249,17 @@ namespace sub::Spooner::Interactables
 	// ========================================================================
 	//  3. SHARED HELPERS
 	// ========================================================================
+	static void ApplyPlayerInteriorRoom(SpoonerEntity& prop)
+	{
+		if (!prop.handle.Exists())
+			return;
+
+		GTAped player = PLAYER_PED_ID();
+		int interior = GET_INTERIOR_FROM_ENTITY(player.Handle());
+		int room = GET_ROOM_KEY_FROM_ENTITY(player.Handle());
+		FORCE_ROOM_FOR_ENTITY(prop.handle.Handle(), interior, room);
+	}
+
 	Vector3 GetInteractPosition(const InteractableInstance& inst)
 	{
 		float headingRad = -inst.AnchorRot.z * 3.14159f / 180.0f;
@@ -399,6 +410,7 @@ namespace sub::Spooner::Interactables
 				continue;
 
 			SpoonerEntity extraEnt = EntityManagement::AddProp(PickExtraModel(inst, i), extraDef.Label);
+			ApplyPlayerInteriorRoom(extraEnt);
 			if (extraEnt.handle.Exists())
 			{
 				extraEnt.handle.SetIsCollisionEnabled(false);
@@ -495,6 +507,7 @@ namespace sub::Spooner::Interactables
 		inst.bSceneBaseValid = false;
 
 		SpoonerEntity probe = EntityManagement::AddProp(inst.Ent.handle.Model().hash, "Scene Calibration");
+		ApplyPlayerInteriorRoom(probe);
 		if (!probe.handle.Exists())
 			return false;
 
@@ -549,6 +562,49 @@ namespace sub::Spooner::Interactables
 		return true;
 	}
 
+	static const bool StageCamEnabled = true;
+	static const char* const StageCamType = "DEFAULT_ANIMATED_CAMERA";
+	static const int StageCamEaseOutMs = 800;
+
+	static float GetSceneYaw(const InteractableInstance& inst)
+	{
+		return (inst.bSceneBaseValid ? inst.SceneBaseYaw : inst.AnchorRot.z) + inst.Def->SceneHeadingOffset;
+	}
+
+	static void PlayStageCam(InteractableInstance& inst, const InteractableStage& stage)
+	{
+		if (!StageCamEnabled || stage.CamClip.empty())
+			return;
+
+		if (inst.SceneCam == 0 || !DOES_CAM_EXIST(inst.SceneCam))
+			inst.SceneCam = CREATE_CAM(StageCamType, false);
+
+		const Vector3 origin = GetSceneOrigin(inst);
+
+		PLAY_CAM_ANIM(
+			inst.SceneCam, stage.CamClip.c_str(), inst.Def->AnimDict.c_str(),
+			origin.x, origin.y, origin.z,
+			inst.AnchorRot.x, inst.AnchorRot.y, GetSceneYaw(inst),
+			false, 2);
+
+		SET_CAM_ACTIVE(inst.SceneCam, true);
+		RENDER_SCRIPT_CAMS(true, false, 0, true, false, 0);
+	}
+
+	static void StopStageCam(InteractableInstance& inst)
+	{
+		if (inst.SceneCam == 0)
+			return;
+
+		if (DOES_CAM_EXIST(inst.SceneCam))
+		{
+			SET_CAM_ACTIVE(inst.SceneCam, false);
+			RENDER_SCRIPT_CAMS(false, true, StageCamEaseOutMs, true, false, 0);
+			DESTROY_CAM(inst.SceneCam, false);
+		}
+		inst.SceneCam = 0;
+	}
+
 	// ========================================================================
 	//  4A. DISPLAY CASE HOOKS
 	//      Extra slots: 0 Bag, 1 Cutter, 2 Display Case (Opened), 3 Glass Piece, 4 Treasure (Display), 5 Treasure (Item)
@@ -574,6 +630,7 @@ namespace sub::Spooner::Interactables
 		{
 			const auto& def2 = inst.Def->ExtraProps[2];
 			SpoonerEntity e = EntityManagement::AddProp(def2.PropModel, def2.Label);
+			ApplyPlayerInteriorRoom(e);
 			if (e.handle.Exists())
 			{
 				e.handle.SetIsCollisionEnabled(false);
@@ -589,6 +646,7 @@ namespace sub::Spooner::Interactables
 		Vector3 offset(0.0f, 0.0f, 1.0300f);
 
 		SpoonerEntity outerEnt = EntityManagement::AddProp(option.Outer, "Treasure (Display)");
+		ApplyPlayerInteriorRoom(outerEnt);
 		if (outerEnt.handle.Exists())
 		{
 			outerEnt.handle.SetIsCollisionEnabled(false);
@@ -600,6 +658,7 @@ namespace sub::Spooner::Interactables
 		if (option.Inner != 0 && outerEnt.handle.Exists())
 		{
 			SpoonerEntity innerEnt = EntityManagement::AddProp(option.Inner, "Treasure (Item)");
+			ApplyPlayerInteriorRoom(innerEnt);
 			if (innerEnt.handle.Exists())
 			{
 				innerEnt.handle.SetIsCollisionEnabled(false);
@@ -610,9 +669,80 @@ namespace sub::Spooner::Interactables
 		}
 	}
 
+	//Manual Controls
+	enum DisplayCaseStage : size_t
+	{
+		DcStageEnter, DcStageIdle, DcStageCut,
+		DcStageOverheat1, DcStageOverheat2, DcStageOverheat3,
+		DcStageSuccess, DcStageExit, DcStageEnterAlt
+	};
+	enum DisplayCaseFlags { DcFlagLeave = 1, DcFlagIdleHelpShown = 2, DcFlagCutHelpShown = 4 };
+
+	static const int    DisplayCaseMaxOverheats = 3;
+	static const DWORD  DisplayCaseExitGraceMs = 500;
+	static const bool   DisplayCaseTrace = false;
+	static const size_t DisplayCaseSlotCutter = 1;
+
+	static bool IsStageFinished(const InteractableInstance& inst, const InteractableStage& stage);
+
+	static void SpawnDisplayCaseCutter(InteractableInstance& inst)
+	{
+		if (inst.ExtraEnts.size() <= DisplayCaseSlotCutter)
+			return;
+		if (inst.ExtraEnts[DisplayCaseSlotCutter].handle.Exists())
+			return;
+
+		const ExtraPropDef& def = inst.Def->ExtraProps[DisplayCaseSlotCutter];
+		SpoonerEntity cutter = EntityManagement::AddProp(def.PropModel, def.Label);
+		ApplyPlayerInteriorRoom(cutter);
+		if (!cutter.handle.Exists())
+			return;
+
+		cutter.handle.SetIsCollisionEnabled(false);
+		GTAped myPed = PLAYER_PED_ID();
+		int bone = ResolveAttachBoneIndex(myPed, def.BoneOverride, myPed.GetBoneIndex(Bone::SKEL_ROOT));
+		EntityManagement::AttachEntity(cutter, myPed, bone, def.AttachOffset, def.AttachRotation);
+		EntityManagement::RemoveEntityFromDb(cutter);
+		inst.ExtraEnts[DisplayCaseSlotCutter] = cutter;
+	}
+
 	static void OnStageStart_DisplayCase(InteractableInstance& inst, size_t stageIndex)
 	{
-		if (stageIndex != 5) return;
+		MiniGameState& m = inst.Mini;
+
+		if (stageIndex == DcStageEnter || stageIndex == DcStageEnterAlt)
+		{
+			m = MiniGameState();
+			inst.OverheatCount = 0;
+			inst.bAnchorLocked = true;
+			SpawnDisplayCaseCutter(inst);
+			return;
+		}
+
+		if (stageIndex == DcStageIdle)
+		{
+			if (!(m.Flags & DcFlagIdleHelpShown))
+			{
+				Game::CustomHelpText::ShowTimedText(
+					"Hold ~INPUT_ATTACK~ to cut.~n~~INPUT_CONTEXT~ to end interactable.", 10000);
+				m.Flags |= DcFlagIdleHelpShown;
+			}
+			return;
+		}
+
+		if (stageIndex == DcStageCut)
+		{
+			if (!(m.Flags & DcFlagCutHelpShown))
+			{
+				Game::CustomHelpText::ShowTimedText(
+					"While cutting use ~INPUT_AIM~ to finish cutting.~n~~INPUT_JUMP~ to overheat.", 10000);
+				m.Flags |= DcFlagCutHelpShown;
+			}
+			return;
+		}
+
+		if (stageIndex != DcStageSuccess)
+			return;
 
 		inst.Ent.handle.SetAlpha(0);
 
@@ -624,6 +754,7 @@ namespace sub::Spooner::Interactables
 
 		const auto& def3 = inst.Def->ExtraProps[3];
 		SpoonerEntity e3 = EntityManagement::AddProp(def3.PropModel, def3.Label);
+		ApplyPlayerInteriorRoom(e3);
 		if (e3.handle.Exists())
 		{
 			e3.handle.SetIsCollisionEnabled(false);
@@ -671,41 +802,123 @@ namespace sub::Spooner::Interactables
 		inst.bTreasurePickedUp = true;
 	}
 
+	static void DisplayCaseRequestStage(MiniGameState& m, size_t stage)
+	{
+		m.NextStage = stage;
+		m.Flags |= DcFlagLeave;
+	}
+
+	static size_t DisplayCaseHubForInput()
+	{
+		return IS_DISABLED_CONTROL_PRESSED(0, INPUT_ATTACK) ? (size_t)DcStageCut : (size_t)DcStageIdle;
+	}
+
 	static void OnStageTick_DisplayCase(InteractableInstance& inst, size_t stageIndex)
 	{
-		if (stageIndex == 5)
+		DISABLE_CONTROL_ACTION(0, INPUT_ATTACK, TRUE);
+		DISABLE_CONTROL_ACTION(0, INPUT_AIM, TRUE);
+		DISABLE_CONTROL_ACTION(0, INPUT_JUMP, TRUE);
+		DISABLE_CONTROL_ACTION(0, INPUT_MELEE_ATTACK_LIGHT, TRUE);
+		DISABLE_CONTROL_ACTION(0, INPUT_MELEE_ATTACK_HEAVY, TRUE);
+		DISABLE_CONTROL_ACTION(0, INPUT_MELEE_ATTACK_ALTERNATE, TRUE);
+
+		if (stageIndex == DcStageSuccess)
+		{
 			TryPickupDisplayCaseTreasure(inst);
+			return;
+		}
+
+		const bool isHub = stageIndex == DcStageIdle || stageIndex == DcStageCut;
+		MiniGameState& m = inst.Mini;
+		if (!isHub || (m.Flags & DcFlagLeave))
+			return;
+
+		const bool holding = IS_DISABLED_CONTROL_PRESSED(0, INPUT_ATTACK) != 0;
+
+		if (DisplayCaseTrace && inst.SyncedScene != -1)
+		{
+			DrawHudText("DC stage " + std::to_string(stageIndex)
+				+ "  LMB " + std::string(holding ? "1" : "0")
+				+ "  phase " + std::to_string(GET_SYNCHRONIZED_SCENE_PHASE(inst.SyncedScene))
+				+ "  overheats " + std::to_string(inst.OverheatCount),
+				0.5f, 0.04f, 0.4f, true);
+		}
+
+		if (stageIndex == DcStageIdle)
+		{
+			if (holding)
+			{
+				DisplayCaseRequestStage(m, DcStageCut);
+			}
+			else if (PAD::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT) && (GET_GAME_TIMER() - inst.ActivationTime) > DisplayCaseExitGraceMs)
+			{
+				DisplayCaseRequestStage(m, DcStageExit);
+			}
+			return;
+		}
+
+		if (!holding)
+		{
+			DisplayCaseRequestStage(m, DcStageIdle);
+		}
+		else if (IS_DISABLED_CONTROL_JUST_PRESSED(0, INPUT_AIM))
+		{
+			DisplayCaseRequestStage(m, DcStageSuccess);
+		}
+		else if (IS_DISABLED_CONTROL_JUST_PRESSED(0, INPUT_JUMP) && inst.OverheatCount < DisplayCaseMaxOverheats)
+		{
+			DisplayCaseRequestStage(m, (size_t)DcStageOverheat1 + (size_t)inst.OverheatCount);
+			inst.OverheatCount++;
+		}
+	}
+
+	static bool StageDone_DisplayCase(InteractableInstance& inst, size_t stageIndex)
+	{
+		if (stageIndex == DcStageIdle || stageIndex == DcStageCut)
+			return (inst.Mini.Flags & DcFlagLeave) != 0;
+
+		return IsStageFinished(inst, inst.Def->Stages[stageIndex]);
 	}
 
 	static size_t GetNextStage_DisplayCase(InteractableInstance& inst, size_t currentStage)
 	{
-		if (currentStage == 0)
-			return 1;
+		MiniGameState& m = inst.Mini;
 
-		if (currentStage == 1)
+		switch (currentStage)
 		{
-			if (inst.OverheatCount < 3)
-			{
-				int roll = rand() % 100;
-				if (roll < 20)
-				{
-					size_t overheatStage = 2 + inst.OverheatCount;
-					inst.OverheatCount++;
-					return overheatStage;
-				}
-			}
+		case DcStageEnter:
+		case DcStageEnterAlt:
+		case DcStageOverheat1:
+		case DcStageOverheat2:
+		case DcStageOverheat3:
+			return DisplayCaseHubForInput();
 
-			return 5;
+		case DcStageIdle:
+		case DcStageCut:
+			m.Flags &= ~DcFlagLeave;
+			return m.NextStage;
+
+		default:
+			return inst.Def->Stages.size();
 		}
-
-		if (currentStage >= 2 && currentStage <= 4)
-			return 1;
-
-		return (size_t)inst.Def->Stages.size();
 	}
 
 	static void CustomCleanup_DisplayCase(InteractableInstance& inst)
 	{
+		if (inst.CurrentStage == DcStageExit)
+		{
+			inst.ResumeStage = DcStageEnterAlt;
+			return;
+		}
+
+		if (inst.CurrentStage != DcStageSuccess)
+			return;
+
+		if (inst.ExtraEnts.size() > DisplayCaseSlotCutter && inst.ExtraEnts[DisplayCaseSlotCutter].handle.Exists())
+		{
+			EntityManagement::DeleteEntity(inst.ExtraEnts[DisplayCaseSlotCutter]);
+		}
+
 		if (inst.ExtraEnts.size() > 5 && inst.ExtraEnts[5].handle.Exists())
 		{
 			EntityManagement::DeleteEntity(inst.ExtraEnts[5]);
@@ -714,6 +927,8 @@ namespace sub::Spooner::Interactables
 		{
 			EntityManagement::DeleteEntity(inst.ExtraEnts[4]);
 		}
+
+		inst.bCleanupDone = true;
 	}
 
 	// ========================================================================
@@ -728,6 +943,7 @@ namespace sub::Spooner::Interactables
 
 		const auto& heldDef = inst.Def->ExtraProps[0];
 		SpoonerEntity held = EntityManagement::AddProp(heldDef.PropModel, heldDef.Label);
+		ApplyPlayerInteriorRoom(held);
 		if (held.handle.Exists())
 		{
 			held.handle.SetIsCollisionEnabled(false);
@@ -753,6 +969,7 @@ namespace sub::Spooner::Interactables
 			clipboardDef.PropModel,
 			clipboardDef.Label
 		);
+		ApplyPlayerInteriorRoom(clipboard);
 
 		if (clipboard.handle.Exists())
 		{
@@ -774,6 +991,16 @@ namespace sub::Spooner::Interactables
 
 		inst.ExtraEnts[0] = clipboard;
 	}
+
+	static void OnStageStart_AngleGrinder(InteractableInstance& inst, size_t stageIndex)
+	{
+		if (stageIndex != 0)
+			return;
+
+		if (inst.ExtraEnts.size() > 1 && inst.ExtraEnts[1].handle.Exists())
+			inst.ExtraEnts[1].handle.SetVisible(true);
+	}
+
 
 	// ========================================================================
 //  4C. FIX BREAKER
@@ -1068,6 +1295,7 @@ namespace sub::Spooner::Interactables
 			const auto& extraDef = inst.Def->ExtraProps[i];
 
 			SpoonerEntity e = EntityManagement::AddProp(models[i], extraDef.Label);
+			ApplyPlayerInteriorRoom(e);
 			if (e.handle.Exists())
 			{
 				e.handle.SetIsCollisionEnabled(false);
@@ -1307,6 +1535,7 @@ namespace sub::Spooner::Interactables
 
 		const ExtraPropDef& def = inst.Def->ExtraProps[slot];
 		SpoonerEntity e = EntityManagement::AddProp(def.PropModel, def.Label);
+		ApplyPlayerInteriorRoom(e);
 		if (e.handle.Exists())
 		{
 			e.handle.SetIsCollisionEnabled(false);
@@ -1452,6 +1681,195 @@ namespace sub::Spooner::Interactables
 		return stage;
 	}
 
+	//46. Painting Controls
+
+	enum PaintingStage : size_t
+	{
+		PtStageEnter,
+		PtStageIdleTL,
+		PtStageCutRight,
+		PtStageIdleTR,
+		PtStageCutDownA,
+		PtStageIdleBR,
+		PtStageCutLeft,
+		PtStageIdleTL2,
+		PtStageCutDownB,
+		PtStageSuccess,
+		PtStageExitTL,
+		PtStageReenterTL,
+		PtStageCount
+	};
+	enum PaintingFlags { PtFlagLeave = 1 };
+
+	static const int   PaintingInputRight = INPUT_MOVE_RIGHT_ONLY;
+	static const int   PaintingInputDown = INPUT_MOVE_DOWN_ONLY;
+	static const int   PaintingInputLeft = INPUT_MOVE_LEFT_ONLY;
+	static const int   PaintingInputExit = INPUT_CONTEXT;
+	static const DWORD PaintingExitGraceMs = 500;
+	static const int   PaintingHintMs = 10000;
+	static const int   PaintingStageTimeoutMs = 30000;
+	static const char* const PaintingEnterCamSuffix = "re";
+
+	struct PaintingCorner
+	{
+		size_t IdleStage;
+		int CutInput;
+		size_t CutStage;
+		size_t ExitStage;
+		const char* Hint;
+	};
+
+	static const PaintingCorner vPaintingCorners[] =
+	{
+		{ PtStageIdleTL, PaintingInputRight, PtStageCutRight, PtStageExitTL,
+			"~INPUT_CONTEXT~ to end interactable.~n~Press ~INPUT_MOVE_RIGHT_ONLY~ to cut right." },
+		{ PtStageIdleTR, PaintingInputDown,  PtStageCutDownA, PtStageCount,
+			"Press ~INPUT_MOVE_DOWN_ONLY~ to cut down." },
+		{ PtStageIdleBR, PaintingInputLeft,  PtStageCutLeft,  PtStageCount,
+			"Press ~INPUT_MOVE_LEFT_ONLY~ to cut left." },
+		{ PtStageIdleTL2, PaintingInputDown, PtStageCutDownB, PtStageCount,
+			"Press ~INPUT_MOVE_DOWN_ONLY~ to cut down." },
+	};
+
+	static const PaintingCorner* FindPaintingCorner(size_t stageIndex)
+	{
+		for (const auto& c : vPaintingCorners)
+		{
+			if (c.IdleStage == stageIndex)
+				return &c;
+		}
+		return nullptr;
+	}
+
+	static void PaintingRequestStage(MiniGameState& m, size_t stage)
+	{
+		m.NextStage = stage;
+		m.Flags |= PtFlagLeave;
+	}
+
+	static void OnStageStart_Painting(InteractableInstance& inst, size_t stageIndex)
+	{
+		if (stageIndex == PtStageEnter || stageIndex == PtStageReenterTL)
+		{
+			inst.Mini = MiniGameState();
+			inst.bAnchorLocked = true;
+			return;
+		}
+
+		if (const PaintingCorner* corner = FindPaintingCorner(stageIndex))
+			Game::CustomHelpText::ShowTimedText(corner->Hint, PaintingHintMs);
+	}
+
+	static void OnStageTick_Painting(InteractableInstance& inst, size_t stageIndex)
+	{
+		DISABLE_CONTROL_ACTION(0, INPUT_MOVE_LR, TRUE);
+		DISABLE_CONTROL_ACTION(0, INPUT_MOVE_UD, TRUE);
+		DISABLE_CONTROL_ACTION(0, PaintingInputRight, TRUE);
+		DISABLE_CONTROL_ACTION(0, PaintingInputDown, TRUE);
+		DISABLE_CONTROL_ACTION(0, PaintingInputLeft, TRUE);
+
+		const PaintingCorner* corner = FindPaintingCorner(stageIndex);
+		MiniGameState& m = inst.Mini;
+		if (!corner || (m.Flags & PtFlagLeave))
+			return;
+
+		if (corner->ExitStage != PtStageCount
+			&& PAD::IS_CONTROL_JUST_PRESSED(0, PaintingInputExit)
+			&& (GET_GAME_TIMER() - inst.ActivationTime) > PaintingExitGraceMs)
+		{
+			PaintingRequestStage(m, corner->ExitStage);
+		}
+		else if (IS_DISABLED_CONTROL_JUST_PRESSED(0, corner->CutInput))
+		{
+			PaintingRequestStage(m, corner->CutStage);
+		}
+	}
+
+	static bool StageDone_Painting(InteractableInstance& inst, size_t stageIndex)
+	{
+		if (FindPaintingCorner(stageIndex))
+			return (inst.Mini.Flags & PtFlagLeave) != 0;
+
+		return IsStageFinished(inst, inst.Def->Stages[stageIndex]);
+	}
+
+	static size_t GetNextStage_Painting(InteractableInstance& inst, size_t currentStage)
+	{
+		MiniGameState& m = inst.Mini;
+
+		switch (currentStage)
+		{
+		case PtStageEnter:
+		case PtStageReenterTL:
+			return PtStageIdleTL;
+
+		case PtStageIdleTL:
+		case PtStageIdleTR:
+		case PtStageIdleBR:
+		case PtStageIdleTL2:
+			m.Flags &= ~PtFlagLeave;
+			return m.NextStage;
+
+		case PtStageCutRight: return PtStageIdleTR;
+		case PtStageCutDownA: return PtStageIdleBR;
+		case PtStageCutLeft:  return PtStageIdleTL2;
+		case PtStageCutDownB: return PtStageSuccess;
+
+		default:
+			return inst.Def->Stages.size();
+		}
+	}
+
+	static void CustomCleanup_Painting(InteractableInstance& inst)
+	{
+		switch (inst.CurrentStage)
+		{
+		case PtStageExitTL:  inst.ResumeStage = PtStageReenterTL; break;
+		case PtStageSuccess: inst.bCleanupDone = true;            break;
+		}
+	}
+
+	//4H.Electric Box Controls
+
+	enum ElectricBoxStage : size_t { EbStageEnter, EbStageLoop, EbStageExit };
+	enum ElectricBoxFlags { EbFlagLeave = 1 };
+
+	static const int   ElectricBoxInputExit = INPUT_ATTACK;
+	static const DWORD ElectricBoxExitGraceMs = 500;
+
+	static void OnStageStart_ElectricBox(InteractableInstance& inst, size_t stageIndex)
+	{
+		if (stageIndex == EbStageEnter)
+			inst.Mini = MiniGameState();
+		else if (stageIndex == EbStageLoop)
+			Game::CustomHelpText::ShowTimedText("~INPUT_ATTACK~ to end interactable.", 10000);
+	}
+
+	static void OnStageTick_ElectricBox(InteractableInstance& inst, size_t stageIndex)
+	{
+		DISABLE_CONTROL_ACTION(0, INPUT_ATTACK, TRUE);
+		DISABLE_CONTROL_ACTION(0, INPUT_MELEE_ATTACK_LIGHT, TRUE);
+		DISABLE_CONTROL_ACTION(0, INPUT_MELEE_ATTACK_HEAVY, TRUE);
+		DISABLE_CONTROL_ACTION(0, INPUT_MELEE_ATTACK_ALTERNATE, TRUE);
+
+		if (stageIndex != EbStageLoop || (inst.Mini.Flags & EbFlagLeave))
+			return;
+
+		if (IS_DISABLED_CONTROL_JUST_PRESSED(0, ElectricBoxInputExit)
+			&& (GET_GAME_TIMER() - inst.ActivationTime) > ElectricBoxExitGraceMs)
+		{
+			inst.Mini.Flags |= EbFlagLeave;
+		}
+	}
+
+	static bool StageDone_ElectricBox(InteractableInstance& inst, size_t stageIndex)
+	{
+		if (stageIndex == EbStageLoop)
+			return (inst.Mini.Flags & EbFlagLeave) != 0;
+
+		return IsStageFinished(inst, inst.Def->Stages[stageIndex]);
+	}
+
 	// ========================================================================
 	//  5. DEFINITIONS
 	//     Adding a new grab stack is one line in vInteractables, e.g.
@@ -1588,7 +2006,10 @@ namespace sub::Spooner::Interactables
 			.RandomPrimaryModel({ TrContainer01a, TrContainer01b, TrContainer01c, TrContainer01d, TrContainer01e,
 								  TrContainer01f, TrContainer01g, TrContainer01h, TrContainer01i })
 			.AddExtraProp(ExtraProp("Duffel Bag", BagFallback).MatchWornBag().AttachToPlayer())
-			.AddExtraProp(ExtraProp("Angle Grinder", TrGrinder01a).AttachToPlayer(AttachBone::LeftWrist))
+			.AddExtraProp(ExtraProp("Angle Grinder", TrGrinder01a)
+				.AttachToPrimaryProp()
+				.StartsHidden()
+				.SpawnsAtPlacement())
 			.AddExtraProp(ExtraProp("Lock", TrLock01a)
 				.AttachToPrimaryProp(Vector3(0.0f, -1.8130f, 1.2000f))
 				.SpawnsAtPlacement()
@@ -1613,7 +2034,8 @@ namespace sub::Spooner::Interactables
 			.InteractRange(0.50f)
 			.OnSpawn(&SpawnContainerPersistentProps)
 			.SlideToMark(8.0f, -1.0f)
-			.UnarmedDuringScene();
+			.UnarmedDuringScene()
+			.OnSpawn(&SpawnContainerPersistentProps);
 	}
 
 	static Interactable MakeElectricBox(const char* label, Hash model)
@@ -1621,13 +2043,16 @@ namespace sub::Spooner::Interactables
 		return Interactable(label, model)
 			.AnimDict("anim@scripted@heist@ig9_control_tower@male@")
 			.AddStage(Stage(6000).PlayerClip("enter").PrimaryPropClip("enter_electric_box"))
-			.AddStage(Stage(30000).PlayerClip("loop").PrimaryPropClip("loop_electric_box").Facial("loop_facial"))
+			.AddStage(Stage(NoTimeout).PlayerClip("loop").PrimaryPropClip("loop_electric_box").Facial("loop_facial").LoopsUntilDone())
 			.AddStage(Stage(6000).PlayerClip("exit").PrimaryPropClip("exit_electric_box"))
 			.KeepPropsWhenDone()
 			.StandOffset(0.0f, -1.0f, 1.25f)
 			.InteractRange(0.50f)
 			.SlideToMark(8.0f, -1.0f)
-			.UnarmedDuringScene();
+			.UnarmedDuringScene()
+			.OnStageStart(&OnStageStart_ElectricBox)
+			.OnStageTick(&OnStageTick_ElectricBox)
+			.StageEndsWhen(&StageDone_ElectricBox);
 	}
 
 	static Interactable MakeLever(const char* label, Hash model, float standZ)
@@ -1678,11 +2103,12 @@ namespace sub::Spooner::Interactables
 	static const StealPaintingLayout StealPaintingInCase = { "ch_prop_ch_sec_cabinet_02a", 0, 1 };
 
 	static Stage MakeStealPaintingStage(const std::string& version, const char* action,
-		const StealPaintingLayout& layout = StealPaintingOnWall)
+		const StealPaintingLayout& layout = StealPaintingOnWall,
+		int timeoutMs = 30000, bool looped = false, const std::string& camSuffix = std::string())
 	{
 		const std::string base = version + "_" + action;
 
-		Stage stage = Stage(30000)
+		Stage stage = Stage(timeoutMs)
 			.PlayerClip(base.c_str())
 			.PrimaryPropClip((base + "_" + layout.PrimarySuffix).c_str())
 			.ExtraPropClip(layout.BagSlot, (base + "_hei_p_m_bag_var22_arm_s").c_str())
@@ -1692,16 +2118,61 @@ namespace sub::Spooner::Interactables
 		if (layout.PaintingSlot >= 0)
 			stage.ExtraPropClip(layout.PaintingSlot, (base + "_ch_prop_vault_painting_01a").c_str());
 
+		if (looped)
+			stage.LoopsUntilDone();
+
+		if (!camSuffix.empty())
+			stage.CamAnim((base + camSuffix).c_str());
+
 		return stage;
 	}
 
-	// 0 Bag, 1 Cutter, 2 Display Case (Opened), 3 Glass Piece, 4 Treasure (Display), 5 Treasure (Item).
+	static std::vector<InteractableStage> MakePaintingStages(const std::string& version, const StealPaintingLayout& layout)
+	{
+		const std::string enterCam = std::string("_cam_") + PaintingEnterCamSuffix;
+		const std::string successCam = (version == "ver_01") ? "_cam_re1" : "_cam";
+
+		auto timed = [&](const char* action, const std::string& cam)
+			{ return MakeStealPaintingStage(version, action, layout, PaintingStageTimeoutMs, false, cam).Build(); };
+		auto idle = [&](const char* action)
+			{ return MakeStealPaintingStage(version, action, layout, NoTimeout, true, "_cam").Build(); };
+
+		std::vector<InteractableStage> stages;
+		stages.push_back(timed("top_left_enter", enterCam));
+		stages.push_back(idle("cutting_top_left_idle"));
+		stages.push_back(timed("cutting_top_left_to_right", "_cam"));
+		stages.push_back(idle("cutting_top_right_idle"));
+		stages.push_back(timed("cutting_right_top_to_bottom", "_cam"));
+		stages.push_back(idle("cutting_bottom_right_idle"));
+		stages.push_back(timed("cutting_bottom_right_to_left", "_cam"));
+		stages.push_back(idle("cutting_top_left_idle"));
+		stages.push_back(timed("cutting_left_top_to_bottom", "_cam"));
+		stages.push_back(timed("with_painting_exit", successCam));
+		stages.push_back(timed("top_left_exit", "_cam"));
+		stages.push_back(timed("top_left_re-enter", enterCam));
+		return stages;
+	}
+
+	static Interactable& AddPaintingControls(Interactable& i)
+	{
+		return i.Repeatable()
+			.OnStageStart(&OnStageStart_Painting)
+			.OnStageTick(&OnStageTick_Painting)
+			.StageEndsWhen(&StageDone_Painting)
+			.PickNextStage(&GetNextStage_Painting)
+			.OnCleanup(&CustomCleanup_Painting);
+	}
+
+	//0 Bag, 1 Cutter, 2 Display Case (Opened), 3 Glass Piece, 4 Treasure (Display), 5 Treasure (Item).
 	static Interactable MakeDisplayCase()
 	{
 		return Interactable("Cut Open Display Case", DisplayCase1)
 			.AnimDict("anim@scripted@heist@ig16_glass_cut@male@")
 			.AddExtraProp(ExtraProp("Duffel Bag", BagFallback).MatchWornBag().AttachToPlayer())
-			.AddExtraProp(ExtraProp("Plasma Cutter", PlasmaCutter).AttachToPlayer(AttachBone::RightWrist))
+			.AddExtraProp(ExtraProp("Plasma Cutter", PlasmaCutter)
+				.AttachToPlayer(AttachBone::RightWrist)
+				.SpawnedByHook()
+				.KeepWhenDone())
 			.AddExtraProp(ExtraProp("Display Case (Opened)", DisplayCase2)
 				.AttachToPrimaryProp().StartsHidden().KeepWhenDone().PinnedUntilActivated().SpawnedByHook())
 			.AddExtraProp(ExtraProp("Glass Piece", DisplayCase3)
@@ -1716,12 +2187,20 @@ namespace sub::Spooner::Interactables
 				.ExtraPropClip(1, "enter_cutter")
 				.ExtraPropClip(0, "enter_bag")
 				.Facial("enter_facial"))
-			.AddStage(Stage(2000)
+			.AddStage(Stage(NoTimeout)
+				.PlayerClip("idle")
+				.PrimaryPropClip("idle_glass_display")
+				.ExtraPropClip(1, "idle_cutter")
+				.ExtraPropClip(0, "idle_bag")
+				.Facial("idle_facial")
+				.LoopsUntilDone())
+			.AddStage(Stage(NoTimeout)
 				.PlayerClip("cutting_loop")
 				.PrimaryPropClip("cutting_loop_glass_display")
 				.ExtraPropClip(1, "cutting_loop_cutter")
 				.ExtraPropClip(0, "cutting_loop_bag")
-				.Facial("cutting_loop_facial"))
+				.Facial("cutting_loop_facial")
+				.LoopsUntilDone())
 			.AddStage(MakeOverheatStage(1))
 			.AddStage(MakeOverheatStage(2))
 			.AddStage(MakeOverheatStage(3))
@@ -1732,12 +2211,26 @@ namespace sub::Spooner::Interactables
 				.ExtraPropClip(2, "success_glass_display_cut")
 				.ExtraPropClip(3, "success_glass_piece")
 				.Facial("success_facial"))
+			.AddStage(Stage(10000)
+				.PlayerClip("exit")
+				.PrimaryPropClip("exit_glass_display")
+				.ExtraPropClip(1, "exit_cutter")
+				.ExtraPropClip(0, "exit_bag")
+				.Facial("exit_facial"))
+			.AddStage(Stage(10000)
+				.PlayerClip("enter_alt")
+				.PrimaryPropClip("enter_alt_glass_display")
+				.ExtraPropClip(1, "enter_alt_cutter")
+				.ExtraPropClip(0, "enter_alt_bag")
+				.Facial("enter_alt_facial"))
 			.KeepPropsWhenDone()
+			.Repeatable()
 			.StandOffset(0.0f, -1.0f, 1.0f)
 			.InteractRange(0.50f)
 			.OnSpawn(&SpawnDisplayCasePersistentProps)
 			.OnStageStart(&OnStageStart_DisplayCase)
 			.PickNextStage(&GetNextStage_DisplayCase)
+			.StageEndsWhen(&StageDone_DisplayCase)
 			.OnCleanup(&CustomCleanup_DisplayCase)
 			.OnStageTick(&OnStageTick_DisplayCase)
 			.SlideToMark(8.0f, -1.0f)
@@ -1807,34 +2300,25 @@ namespace sub::Spooner::Interactables
 
 	static Interactable MakeStealPainting1()
 	{
-		const std::string version = "ver_01";
-
-		return Interactable("Steal Painting (Diamond Casino) 1", PaintingDiamondCasino01a)
+		return AddPaintingControls(Interactable("Steal Painting (Diamond Casino) 1", PaintingDiamondCasino01a)
 			.RandomPrimaryModel({ PaintingDiamondCasino01a, PaintingDiamondCasino01b, PaintingDiamondCasino01c,
 								  PaintingDiamondCasino01d, PaintingDiamondCasino01e, PaintingDiamondCasino01f,
 								  PaintingDiamondCasino01g, PaintingDiamondCasino01h, PaintingDiamondCasino01i })
 			.AnimDict(StealPaintingDict)
 			.AddExtraProp(ExtraProp("Duffel Bag", BagFallback).MatchWornBag().AttachToPlayer())
-			.AddStage(MakeStealPaintingStage(version, "top_left_enter"))
-			.AddStage(MakeStealPaintingStage(version, "cutting_top_left_to_right"))
-			.AddStage(MakeStealPaintingStage(version, "cutting_right_top_to_bottom"))
-			.AddStage(MakeStealPaintingStage(version, "cutting_bottom_right_to_left"))
-			.AddStage(MakeStealPaintingStage(version, "cutting_left_top_to_bottom"))
-			.AddStage(MakeStealPaintingStage(version, "with_painting_exit"))
+			.AddStages(MakePaintingStages("ver_01", StealPaintingOnWall))
 			.KeepPropsWhenDone()
 			.StandOffset(0.0f, -0.55f, 0.20f)
 			.InteractRange(0.50f)
 			.SlideToMark(8.0f, -1.0f)
 			.SceneOrigin(0.0f, 0.0f, -1.0f)
 			.PlayerAlsoPlaysEntityAnim()
-			.EquipDuringScene(WEAPON_SWITCHBLADE);
+			.EquipDuringScene(WEAPON_SWITCHBLADE));
 	}
 
 	static Interactable MakeStealPainting2()
 	{
-		const std::string version = "ver_02";
-
-		return Interactable("Steal Painting (Diamond Casino) 2", PaintingCase)
+		return AddPaintingControls(Interactable("Steal Painting (Diamond Casino) 2", PaintingCase)
 			.AnimDict(StealPaintingDict)
 			.AddExtraProp(ExtraProp("Duffel Bag", BagFallback).MatchWornBag().AttachToPlayer())
 			.AddExtraProp(ExtraProp("Painting", PaintingDiamondCasino01a)
@@ -1844,122 +2328,89 @@ namespace sub::Spooner::Interactables
 				.AttachToPrimaryProp(Vector3(0.0f, 0.5700f, 1.1800f))
 				.SpawnsAtPlacement()
 				.KeepWhenDone())
-			.AddStage(MakeStealPaintingStage(version, "top_left_enter", StealPaintingInCase))
-			.AddStage(MakeStealPaintingStage(version, "cutting_top_left_to_right", StealPaintingInCase))
-			.AddStage(MakeStealPaintingStage(version, "cutting_right_top_to_bottom", StealPaintingInCase))
-			.AddStage(MakeStealPaintingStage(version, "cutting_bottom_right_to_left", StealPaintingInCase))
-			.AddStage(MakeStealPaintingStage(version, "cutting_left_top_to_bottom", StealPaintingInCase))
-			.AddStage(MakeStealPaintingStage(version, "with_painting_exit", StealPaintingInCase))
+			.AddStages(MakePaintingStages("ver_02", StealPaintingInCase))
 			.KeepPropsWhenDone()
 			.StandOffset(0.0f, -0.55f, 1.20f)
 			.InteractRange(0.50f)
 			.SlideToMark(8.0f, -1.0f)
 			.EquipDuringScene(WEAPON_SWITCHBLADE)
-			.OnSpawn(&SpawnContainerPersistentProps);
+			.OnSpawn(&SpawnContainerPersistentProps));
 	}
 
 	static Interactable MakeStealPainting3()
 	{
-		const std::string version = "ver_01";
-
-		return Interactable("Steal Painting (Cayo Perico) 1", PaintingCayoPerico01a)
+		return AddPaintingControls(Interactable("Steal Painting (Cayo Perico) 1", PaintingCayoPerico01a)
 			.RandomPrimaryModel({ PaintingCayoPerico01a, PaintingCayoPerico01b, PaintingCayoPerico01c,
 								  PaintingCayoPerico01d, PaintingCayoPerico01e, PaintingCayoPerico01f,
 								  PaintingCayoPerico01g, PaintingCayoPerico01h })
 			.AnimDict(StealPaintingDict)
 			.AddExtraProp(ExtraProp("Duffel Bag", BagFallback).MatchWornBag().AttachToPlayer())
-			.AddStage(MakeStealPaintingStage(version, "top_left_enter"))
-			.AddStage(MakeStealPaintingStage(version, "cutting_top_left_to_right"))
-			.AddStage(MakeStealPaintingStage(version, "cutting_right_top_to_bottom"))
-			.AddStage(MakeStealPaintingStage(version, "cutting_bottom_right_to_left"))
-			.AddStage(MakeStealPaintingStage(version, "cutting_left_top_to_bottom"))
-			.AddStage(MakeStealPaintingStage(version, "with_painting_exit"))
+			.AddStages(MakePaintingStages("ver_01", StealPaintingOnWall))
 			.KeepPropsWhenDone()
 			.StandOffset(0.0f, -0.55f, 0.20f)
 			.InteractRange(0.50f)
 			.SlideToMark(8.0f, -1.0f)
 			.SceneOrigin(0.0f, 0.0f, -1.0f)
 			.PlayerAlsoPlaysEntityAnim()
-			.EquipDuringScene(WEAPON_SWITCHBLADE);
+			.EquipDuringScene(WEAPON_SWITCHBLADE));
 	}
 
 	static Interactable MakeStealPainting4()
 	{
-		const std::string version = "ver_02";
-
-		return Interactable("Steal Painting (Cayo Perico) 2", PaintingCase)
+		return AddPaintingControls(Interactable("Steal Painting (Cayo Perico) 2", PaintingCase)
 			.AnimDict(StealPaintingDict)
 			.AddExtraProp(ExtraProp("Duffel Bag", BagFallback).MatchWornBag().AttachToPlayer())
 			.AddExtraProp(ExtraProp("Painting", PaintingCayoPerico01a)
 				.RandomExtraModel({ PaintingCayoPerico01a, PaintingCayoPerico01b, PaintingCayoPerico01c,
-								  PaintingCayoPerico01d, PaintingCayoPerico01e, PaintingCayoPerico01f,
-								  PaintingCayoPerico01g, PaintingCayoPerico01h })
+									PaintingCayoPerico01d, PaintingCayoPerico01e, PaintingCayoPerico01f,
+									PaintingCayoPerico01g, PaintingCayoPerico01h })
 				.AttachToPrimaryProp(Vector3(0.0f, 0.5700f, 1.1800f))
 				.SpawnsAtPlacement()
 				.KeepWhenDone())
-			.AddStage(MakeStealPaintingStage(version, "top_left_enter", StealPaintingInCase))
-			.AddStage(MakeStealPaintingStage(version, "cutting_top_left_to_right", StealPaintingInCase))
-			.AddStage(MakeStealPaintingStage(version, "cutting_right_top_to_bottom", StealPaintingInCase))
-			.AddStage(MakeStealPaintingStage(version, "cutting_bottom_right_to_left", StealPaintingInCase))
-			.AddStage(MakeStealPaintingStage(version, "cutting_left_top_to_bottom", StealPaintingInCase))
-			.AddStage(MakeStealPaintingStage(version, "with_painting_exit", StealPaintingInCase))
+			.AddStages(MakePaintingStages("ver_02", StealPaintingInCase))
 			.KeepPropsWhenDone()
 			.StandOffset(0.0f, -0.55f, 1.20f)
 			.InteractRange(0.50f)
 			.SlideToMark(8.0f, -1.0f)
 			.EquipDuringScene(WEAPON_SWITCHBLADE)
-			.OnSpawn(&SpawnContainerPersistentProps);
+			.OnSpawn(&SpawnContainerPersistentProps));
 	}
 
 	static Interactable MakeStealPainting5()
 	{
-		const std::string version = "ver_01";
-
-		return Interactable("Steal Painting (Bottom Dollar Bounties) 1", PaintingBottomDollar01a)
+		return AddPaintingControls(Interactable("Steal Painting (Bottom Dollar Bounties) 1", PaintingBottomDollar01a)
 			.RandomPrimaryModel({ PaintingBottomDollar01a, PaintingBottomDollar01b, PaintingBottomDollar01c,
 								  PaintingBottomDollar01d })
 			.AnimDict(StealPaintingDict)
 			.AddExtraProp(ExtraProp("Duffel Bag", BagFallback).MatchWornBag().AttachToPlayer())
-			.AddStage(MakeStealPaintingStage(version, "top_left_enter"))
-			.AddStage(MakeStealPaintingStage(version, "cutting_top_left_to_right"))
-			.AddStage(MakeStealPaintingStage(version, "cutting_right_top_to_bottom"))
-			.AddStage(MakeStealPaintingStage(version, "cutting_bottom_right_to_left"))
-			.AddStage(MakeStealPaintingStage(version, "cutting_left_top_to_bottom"))
-			.AddStage(MakeStealPaintingStage(version, "with_painting_exit"))
+			.AddStages(MakePaintingStages("ver_01", StealPaintingOnWall))
 			.KeepPropsWhenDone()
 			.StandOffset(0.0f, -0.55f, 0.20f)
 			.InteractRange(0.50f)
 			.SlideToMark(8.0f, -1.0f)
 			.SceneOrigin(0.0f, 0.0f, -1.0f)
 			.PlayerAlsoPlaysEntityAnim()
-			.EquipDuringScene(WEAPON_SWITCHBLADE);
+			.EquipDuringScene(WEAPON_SWITCHBLADE));
 	}
 
 	static Interactable MakeStealPainting6()
 	{
-		const std::string version = "ver_02";
-
-		return Interactable("Steal Painting (Bottom Dollar Bounties) 2", PaintingCase)
+		return AddPaintingControls(Interactable("Steal Painting (Bottom Dollar Bounties) 2", PaintingCase)
 			.AnimDict(StealPaintingDict)
 			.AddExtraProp(ExtraProp("Duffel Bag", BagFallback).MatchWornBag().AttachToPlayer())
 			.AddExtraProp(ExtraProp("Painting", PaintingBottomDollar01a)
 				.RandomExtraModel({ PaintingBottomDollar01a, PaintingBottomDollar01b, PaintingBottomDollar01c,
-								  PaintingBottomDollar01d })
+									PaintingBottomDollar01d })
 				.AttachToPrimaryProp(Vector3(0.0f, 0.5700f, 1.1800f))
 				.SpawnsAtPlacement()
 				.KeepWhenDone())
-			.AddStage(MakeStealPaintingStage(version, "top_left_enter", StealPaintingInCase))
-			.AddStage(MakeStealPaintingStage(version, "cutting_top_left_to_right", StealPaintingInCase))
-			.AddStage(MakeStealPaintingStage(version, "cutting_right_top_to_bottom", StealPaintingInCase))
-			.AddStage(MakeStealPaintingStage(version, "cutting_bottom_right_to_left", StealPaintingInCase))
-			.AddStage(MakeStealPaintingStage(version, "cutting_left_top_to_bottom", StealPaintingInCase))
-			.AddStage(MakeStealPaintingStage(version, "with_painting_exit", StealPaintingInCase))
+			.AddStages(MakePaintingStages("ver_02", StealPaintingInCase))
 			.KeepPropsWhenDone()
 			.StandOffset(0.0f, -0.55f, 1.20f)
 			.InteractRange(0.50f)
 			.SlideToMark(8.0f, -1.0f)
 			.EquipDuringScene(WEAPON_SWITCHBLADE)
-			.OnSpawn(&SpawnContainerPersistentProps);
+			.OnSpawn(&SpawnContainerPersistentProps));
 	}
 
 	static Interactable MakeGrabCashFromTrolley1()
@@ -2027,7 +2478,7 @@ namespace sub::Spooner::Interactables
 
 	static Interactable MakeGrabGoldFromTrolley1()
 	{
-		return Interactable("Grab Gold From Trolley", TrolleyGold)
+		return Interactable("Grab Gold From Trolley 1", TrolleyGold)
 			.AnimDict("anim@heists@ornate_bank@grab_cash")
 			.AddExtraProp(ExtraProp("Duffel Bag", BagFallback).MatchWornBag().AttachToPlayer())
 			.AddStage(Stage(6000)
@@ -2048,7 +2499,7 @@ namespace sub::Spooner::Interactables
 
 	static Interactable MakeGrabGoldFromTrolley2()
 	{
-		return Interactable("Grab Gold From Trolley", TrolleyGoldDiamondCasino)
+		return Interactable("Grab Gold From Trolley 2", TrolleyGoldDiamondCasino)
 			.AnimDict("anim@heists@ornate_bank@grab_cash")
 			.AddExtraProp(ExtraProp("Duffel Bag", BagFallback).MatchWornBag().AttachToPlayer())
 			.AddStage(Stage(6000)
@@ -2168,7 +2619,6 @@ namespace sub::Spooner::Interactables
 				.AttachToPlayer(AttachBone::RightWrist)
 				.KeepWhenDone())
 			.AddStage(Stage(60000)
-				.DetachExtraProp(0)
 				.PlayerClip("dog_food_male_player")
 				.Facial("dog_food_male_player_facial")
 				.ExtraPropClip(1, "dog_food_male_foodcan")
@@ -2279,7 +2729,7 @@ namespace sub::Spooner::Interactables
 			.AddStage(Stage(6000).PlayerClip("dial_turn_succeed_1"))
 			.AddStage(Stage(6000).PlayerClip("dial_turn_fail_1"))
 			.AddStage(Stage(10000).PlayerClip("door_open_succeed_stand").PrimaryPropClip("door_open_succeed_stand_safe"))
-			.AddStage(Stage(6000).PlayerClip("step_out")) 
+			.AddStage(Stage(6000).PlayerClip("step_out"))
 			.KeepPropsWhenDone()
 			.StandOffset(0.0f, -0.90f, 0.20f)
 			.InteractRange(0.50f)
@@ -2494,6 +2944,7 @@ namespace sub::Spooner::Interactables
 		}
 
 		SpoonerEntity ent = EntityManagement::AddProp(modelToSpawn, def.Label);
+		ApplyPlayerInteriorRoom(ent);
 		if (!ent.handle.Exists())
 			return SpoonerEntity();
 
@@ -2622,6 +3073,8 @@ namespace sub::Spooner::Interactables
 		{
 			PED::PLAY_FACIAL_ANIM(myPed.Handle(), stage.FacialClip.c_str(), inst.Def->AnimDict.c_str());
 		}
+
+		PlayStageCam(inst, stage);
 
 		for (auto& p : participants)
 		{
@@ -2762,6 +3215,7 @@ namespace sub::Spooner::Interactables
 				: PickExtraModel(inst, i);
 
 			SpoonerEntity extraEnt = EntityManagement::AddProp(modelToSpawn, extraDef.Label);
+			ApplyPlayerInteriorRoom(extraEnt);
 			if (extraEnt.handle.Exists())
 			{
 				extraEnt.handle.SetIsCollisionEnabled(false);
@@ -2857,6 +3311,7 @@ namespace sub::Spooner::Interactables
 		{
 			if (!inst.Ent.handle.Exists())
 			{
+				StopStageCam(inst);
 				for (auto& extraEnt : inst.ExtraEnts)
 				{
 					if (extraEnt.handle.Exists())
@@ -2866,6 +3321,9 @@ namespace sub::Spooner::Interactables
 				bAnyInstanceDead = true;
 				continue;
 			}
+
+			if (inst.SceneCam != 0 && inst.Phase == InteractPhase::Idle)
+				StopStageCam(inst);
 
 			if (inst.bCleanupDone)
 				continue;
@@ -2886,6 +3344,7 @@ namespace sub::Spooner::Interactables
 							GetApproachTarget(inst, mark, heading);
 							mark.z -= inst.Def->ApproachZOffset;
 							CLEAR_PED_TASKS_IMMEDIATELY(myPed.Handle());
+							StopStageCam(inst);
 							myPed.SetPosition(mark);
 							myPed.SetHeading(heading);
 						}
@@ -2893,7 +3352,6 @@ namespace sub::Spooner::Interactables
 					}
 					continue;
 				}
-
 				if (inst.Def->OnStageTick)
 					inst.Def->OnStageTick(inst, inst.CurrentStage);
 

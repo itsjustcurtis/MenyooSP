@@ -80,6 +80,7 @@ namespace sub::Spooner::Interactables
 		std::vector<Hash> PropModelVariants;
 		int PrimaryAttachBone = 0;
 		bool Dynamic = false;
+		bool ForceRoomToPlayer = false;
 	};
 
 	struct PropEndState
@@ -119,6 +120,7 @@ namespace sub::Spooner::Interactables
 		bool PauseOnEnd = true;
 		std::vector<int> DetachExtraProps;
 		bool Looped = false;
+		std::string CamClip;
 	};
 
 	using SpawnPersistentPropsFn = void(*)(InteractableInstance&);
@@ -216,6 +218,7 @@ namespace sub::Spooner::Interactables
 		bool bSceneBaseValid = false;
 		Vector3 SceneBasePos;
 		float SceneBaseYaw = 0.0f;
+		int SceneCam = 0;
 	};
 
 	struct KnownBagVariant
@@ -285,6 +288,7 @@ namespace sub::Spooner::Interactables
 		}
 		Stage& PlayerWeaponClip(const char* clip, const char* dict = nullptr) { s.Participants.push_back({ AnimTarget::PlayerWeapon, clip, 0, dict ? dict : "" }); return *this; }
 		Stage& Facial(const char* clip) { s.FacialClip = clip; return *this; }
+		Stage& CamAnim(const char* clip) { s.CamClip = clip; return *this; }
 		Stage& SceneRate(float rate) { s.SceneRate = rate; return *this; }
 		Stage& Blend(float blendIn, float blendOut) { s.BlendIn = blendIn; s.BlendOut = blendOut; return *this; }
 		Stage& LoopsUntilInteract() { s.LoopUntilInteract = true; return *this; }
