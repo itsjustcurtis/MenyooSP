@@ -126,6 +126,9 @@ namespace sub::Spooner::Interactables
 	static const Hash TrolleyDiamond = GET_HASH_KEY("ch_prop_diamond_trolly_01b");
 	static const Hash TrolleyGold = GET_HASH_KEY("ch_prop_gold_trolly_01c");
 	static const Hash TrolleyGoldDiamondCasino = GET_HASH_KEY("ch_prop_gold_trolly_01b");
+	static const Hash ItemCash = GET_HASH_KEY("hei_prop_heist_cash_pile");
+	static const Hash ItemDiamonds = GET_HASH_KEY("ch_prop_vault_dimaondbox_01a");
+	static const Hash ItemGold = GET_HASH_KEY("hei_prop_heist_gold_bar");
 
 	static const Hash JewelCabinet = GET_HASH_KEY("p_new_j_counter_02");
 	static const Hash JewelCabGlass = GET_HASH_KEY("p_counter_02_glass");
@@ -163,6 +166,7 @@ namespace sub::Spooner::Interactables
 	static const Hash Sand2a = GET_HASH_KEY("tr_prop_tr_sand_cs_01a");
 	static const Hash Sand2b = GET_HASH_KEY("tr_prop_tr_sand_cs_01b");
 	static const Hash SandAmmoBox = GET_HASH_KEY("h4_prop_h4_box_ammo_01a");
+	static const Hash SandCashBag = GET_HASH_KEY("h4_prop_h4_cash_bag_01a");
 
 	static const Hash TreasureChest = GET_HASH_KEY("h4_prop_h4_chest_01a");
 	static const Hash TreasureChestCoinpile = GET_HASH_KEY("h4_prop_h4_gold_pile_01a");
@@ -176,6 +180,13 @@ namespace sub::Spooner::Interactables
 	static const Hash HeistSafeDrugWars = GET_HASH_KEY("xm3_prop_xm3_safe_01a");
 	static const Hash HeistFileCylinder = GET_HASH_KEY("h4_prop_h4_file_cylinder_01a");
 	static const Hash HeistCashBond = GET_HASH_KEY("h4_prop_h4_cash_bon_01a");
+
+	static const Hash SecCabinet1a = GET_HASH_KEY("m23_2_prop_m32_sec_cabinet_01a");
+	static const Hash SecCabinet1b = GET_HASH_KEY("m23_2_prop_m32_sec_cabinet_01b");
+	static const Hash SecCabinet1c = GET_HASH_KEY("m23_2_prop_m32_sec_cabinet_01c");
+	static const Hash LockboxKeycard = GET_HASH_KEY("vw_prop_vw_key_card_01a");
+	static const Hash LockboxMoneyBag = GET_HASH_KEY("ch_prop_ch_moneybag_01a");
+	static const Hash LockboxDrill = GET_HASH_KEY("ch_prop_vault_drill_01a");
 
 	// ========================================================================
 	//  2. WORN-BAG MATCHING (slot 9 = Story Mode TASK, slot 5 = Online HAND)
@@ -285,9 +296,14 @@ namespace sub::Spooner::Interactables
 		return basePos + (right * o.x) + (forward * o.y) + Vector3(0.0f, 0.0f, o.z);
 	}
 
+	static const char* CurrentAnimDict(const InteractableInstance& inst)
+	{
+		return inst.ActiveAnimDict.empty() ? inst.Def->AnimDict.c_str() : inst.ActiveAnimDict.c_str();
+	}
+
 	static const char* ParticipantDict(const InteractableInstance& inst, const SceneParticipant& p)
 	{
-		return p.AnimDict.empty() ? inst.Def->AnimDict.c_str() : p.AnimDict.c_str();
+		return p.AnimDict.empty() ? CurrentAnimDict(inst) : p.AnimDict.c_str();
 	}
 
 	static void RequireAnimDict(InteractableInstance& inst, const std::string& dict)
@@ -338,44 +354,6 @@ namespace sub::Spooner::Interactables
 			WAIT(0);
 		}
 		return false;
-	}
-
-	static void DrawMeterBar(float cx, float cy, float w, float h, float value01, RGBA fill, RGBA back = RGBA(0, 0, 0, 180))
-	{
-		if (value01 < 0.0f) value01 = 0.0f;
-		if (value01 > 1.0f) value01 = 1.0f;
-
-		DRAW_RECT(cx, cy, w + 0.004f, h + 0.007f, 0, 0, 0, 200, false);
-		DRAW_RECT(cx, cy, w, h, back.R, back.G, back.B, back.A, false);
-
-		if (value01 > 0.0f)
-		{
-			const float fillW = w * value01;
-			DRAW_RECT(cx - w * 0.5f + fillW * 0.5f, cy, fillW, h, fill.R, fill.G, fill.B, fill.A, false);
-		}
-	}
-
-	static void DrawScorePips(float cx, float cy, int total, int filled, float size, RGBA on, RGBA off)
-	{
-		const float gap = size * 0.6f;
-		const float w = size;
-		const float h = size * 1.78f;
-		const float rowW = total * w + (total - 1) * gap;
-		float x = cx - rowW * 0.5f + w * 0.5f;
-
-		for (int i = 0; i < total; i++)
-		{
-			const RGBA& c = (i < filled) ? on : off;
-			DRAW_RECT(x, cy, w + 0.003f, h + 0.005f, 0, 0, 0, 200, false);
-			DRAW_RECT(x, cy, w, h, c.R, c.G, c.B, c.A, false);
-			x += w + gap;
-		}
-	}
-
-	static void DrawHudText(const std::string& text, float x, float y, float scale, bool centred)
-	{
-		Game::Print::SetupDraw(GTAfont::Impact, Vector2(scale, scale), centred, false, true);
-		Game::Print::drawstring(text, x, y);
 	}
 
 	static Hash PickExtraModel(const InteractableInstance& inst, size_t index)
@@ -582,7 +560,7 @@ namespace sub::Spooner::Interactables
 		const Vector3 origin = GetSceneOrigin(inst);
 
 		PLAY_CAM_ANIM(
-			inst.SceneCam, stage.CamClip.c_str(), inst.Def->AnimDict.c_str(),
+			inst.SceneCam, stage.CamClip.c_str(), CurrentAnimDict(inst),
 			origin.x, origin.y, origin.z,
 			inst.AnchorRot.x, inst.AnchorRot.y, GetSceneYaw(inst),
 			false, 2);
@@ -834,15 +812,6 @@ namespace sub::Spooner::Interactables
 			return;
 
 		const bool holding = IS_DISABLED_CONTROL_PRESSED(0, INPUT_ATTACK) != 0;
-
-		if (DisplayCaseTrace && inst.SyncedScene != -1)
-		{
-			DrawHudText("DC stage " + std::to_string(stageIndex)
-				+ "  LMB " + std::string(holding ? "1" : "0")
-				+ "  phase " + std::to_string(GET_SYNCHRONIZED_SCENE_PHASE(inst.SyncedScene))
-				+ "  overheats " + std::to_string(inst.OverheatCount),
-				0.5f, 0.04f, 0.4f, true);
-		}
 
 		if (stageIndex == DcStageIdle)
 		{
@@ -1562,7 +1531,7 @@ namespace sub::Spooner::Interactables
 			if (!(m.Flags & SafeFlagHelpShown))
 			{
 				Game::CustomHelpText::ShowTimedText(
-					"~INPUT_MOVE_LR~ Turn dial~n~~INPUT_ATTACK~ Take bonds (ends)~n~~INPUT_AIM~ Take cylinder (ends)~n~~INPUT_VEH_DUCK~ Fail~n~~INPUT_CONTEXT~ Exit", 10000);
+					"~INPUT_MOVE_LR~ Turn dial.~n~~INPUT_ATTACK~ Take bonds.~n~~INPUT_AIM~ Take cylinder.~n~~INPUT_VEH_DUCK~ Fail.~n~~INPUT_CONTEXT~ Exit interactable.", 10000);
 				m.Flags |= SafeFlagHelpShown;
 			}
 			break;
@@ -1673,7 +1642,8 @@ namespace sub::Spooner::Interactables
 			.PlayerClip((action + "_player").c_str())
 			.PrimaryPropClip((action + "_safe").c_str())
 			.ExtraPropClip(0, (action + "_bag").c_str())
-			.Facial((action + "_player_facial").c_str());
+			.Facial((action + "_player_facial").c_str())
+			.CamAnim((action + "_cam").c_str());
 
 		if (looped)
 			stage.LoopsUntilDone();
@@ -1681,7 +1651,7 @@ namespace sub::Spooner::Interactables
 		return stage;
 	}
 
-	//46. Painting Controls
+	//4G. Painting Controls
 
 	enum PaintingStage : size_t
 	{
@@ -1870,6 +1840,270 @@ namespace sub::Spooner::Interactables
 		return IsStageFinished(inst, inst.Def->Stages[stageIndex]);
 	}
 
+//4I. Lockbox
+	static const int LockboxCount = 4;
+	static const char* const LockboxDicts[LockboxCount] =
+	{
+		"anim@scripted@cbr5@ig3_drill_box@pattern_01@lockbox_01@male@",
+		"anim@scripted@cbr5@ig3_drill_box@pattern_01@lockbox_02@male@",
+		"anim@scripted@cbr5@ig3_drill_box@pattern_01@lockbox_03@male@",
+		"anim@scripted@cbr5@ig3_drill_box@pattern_01@lockbox_04@male@",
+	};
+
+	enum LockboxStage : size_t
+	{
+		LbStageEnter, LbStageIdle, LbStageAction, LbStageTransToIdle,
+		LbStageReward, LbStageKeycard, LbStageNoReward, LbStageExit
+	};
+	enum LockboxSlot { LbSlotBag, LbSlotDrill, LbSlotMoneyBag, LbSlotKeycard };
+	enum LockboxFlags { LbFlagLeave = 1 };
+	enum LockboxOutcome { LbOutcomeNone, LbOutcomeReward, LbOutcomeKeycard, LbOutcomeNothing };
+
+	static const int   LockboxInputDrill = INPUT_ATTACK;
+	static const int   LockboxInputExit = INPUT_CONTEXT;
+	static const int   LockboxInputReward = INPUT_MOVE_LEFT_ONLY;
+	static const int   LockboxInputKeycard = INPUT_MOVE_RIGHT_ONLY;
+	static const int   LockboxInputNothing = INPUT_JUMP;
+	static const DWORD LockboxExitGraceMs = 500;
+	static const bool  LockboxTrace = false;
+	static const size_t LockboxNextBoxStage = LbStageIdle;
+
+	static const char* const LockboxCabinetSuffix = "_ch_prop_ch_sec_cabinet_01abc";
+	static const char* const LockboxDrillSuffix = "_ch_prop_vault_drill_01a";
+	static const char* const LockboxBagSuffix = "_p_m_bag_var22_arm_s";
+	static const char* const LockboxCamSuffix = "_cam";
+
+	static int GetLockboxOutcome(const InteractableInstance& inst, int box)
+	{
+		return (inst.Mini.Score >> (box * 2)) & 3;
+	}
+
+	static void SetLockboxOutcome(InteractableInstance& inst, int box, int outcome)
+	{
+		inst.Mini.Score &= ~(3 << (box * 2));
+		inst.Mini.Score |= (outcome & 3) << (box * 2);
+	}
+
+	static int FirstUnopenedLockbox(const InteractableInstance& inst)
+	{
+		for (int i = 0; i < LockboxCount; i++)
+		{
+			if (GetLockboxOutcome(inst, i) == LbOutcomeNone)
+				return i;
+		}
+		return -1;
+	}
+
+	static void LockboxRequestStage(MiniGameState& m, size_t stage)
+	{
+		m.NextStage = stage;
+		m.Flags |= LbFlagLeave;
+	}
+
+	static void DrawLockboxTrace(const InteractableInstance& inst, size_t stageIndex)
+	{
+		if (!LockboxTrace)
+			return;
+
+		std::string line = "Lockbox " + std::to_string(inst.Mini.Step + 1) + "/" + std::to_string(LockboxCount)
+			+ "  stage " + std::to_string((int)stageIndex)
+			+ "  phase " + std::to_string(inst.SyncedScene != -1 ? GET_SYNCHRONIZED_SCENE_PHASE(inst.SyncedScene) : -1.0f)
+			+ "  outcomes";
+		for (int i = 0; i < LockboxCount; i++)
+			line += " " + std::to_string(GetLockboxOutcome(inst, i));
+
+		Game::Print::SetupDraw(GTAfont::Impact, Vector2(0.35f, 0.35f), true, false, true);
+		Game::Print::drawstring(line, 0.5f, 0.05f);
+	}
+
+	static Stage MakeLockboxStage(const std::string& action, int timeoutMs, bool looped)
+	{
+		Stage stage = Stage(timeoutMs)
+			.PlayerClip(action.c_str())
+			.PrimaryPropClip((action + LockboxCabinetSuffix).c_str())
+			.ExtraPropClip(LbSlotBag, (action + LockboxBagSuffix).c_str())
+			.ExtraPropClip(LbSlotDrill, (action + LockboxDrillSuffix).c_str())
+			.CamAnim((action + LockboxCamSuffix).c_str());
+
+		if (looped)
+			stage.LoopsUntilDone();
+
+		return stage;
+	}
+
+	static void SpawnLockboxPersistentProps(InteractableInstance& inst)
+	{
+		for (const char* dict : LockboxDicts)
+			RequireAnimDict(inst, dict);
+	}
+
+	static void SpawnLockboxRewardProp(InteractableInstance& inst, size_t slot)
+	{
+		if (slot >= inst.ExtraEnts.size() || slot >= inst.Def->ExtraProps.size())
+			return;
+
+		if (inst.ExtraEnts[slot].handle.Exists())
+			EntityManagement::DeleteEntity(inst.ExtraEnts[slot]);
+
+		const ExtraPropDef& def = inst.Def->ExtraProps[slot];
+		SpoonerEntity e = EntityManagement::AddProp(def.PropModel, def.Label);
+		ApplyPlayerInteriorRoom(e);
+		if (e.handle.Exists())
+		{
+			e.handle.SetIsCollisionEnabled(false);
+			EntityManagement::AttachEntity(e, inst.Ent.handle, 0, Vector3(), Vector3());
+			EntityManagement::RemoveEntityFromDb(e);
+		}
+		inst.ExtraEnts[slot] = e;
+	}
+
+	static void DeleteLockboxRewardProp(InteractableInstance& inst, size_t slot)
+	{
+		if (slot < inst.ExtraEnts.size() && inst.ExtraEnts[slot].handle.Exists())
+			EntityManagement::DeleteEntity(inst.ExtraEnts[slot]);
+	}
+
+	static void OnStageStart_Lockbox(InteractableInstance& inst, size_t stageIndex)
+	{
+		MiniGameState& m = inst.Mini;
+
+		int box = m.Step;
+		if (box < 0) box = 0;
+		if (box > LockboxCount - 1) box = LockboxCount - 1;
+		inst.ActiveAnimDict = LockboxDicts[box];
+
+		if (stageIndex == LbStageEnter)
+		{
+			m.Flags &= ~LbFlagLeave;
+			inst.bAnchorLocked = true;
+		}
+		else if (stageIndex == LbStageReward)
+		{
+			SpawnLockboxRewardProp(inst, (size_t)LbSlotMoneyBag);
+		}
+		else if (stageIndex == LbStageKeycard)
+		{
+			SpawnLockboxRewardProp(inst, (size_t)LbSlotKeycard);
+		}
+	}
+
+	static void OnStageTick_Lockbox(InteractableInstance& inst, size_t stageIndex)
+	{
+		DISABLE_CONTROL_ACTION(0, LockboxInputDrill, TRUE);
+		DISABLE_CONTROL_ACTION(0, LockboxInputReward, TRUE);
+		DISABLE_CONTROL_ACTION(0, LockboxInputKeycard, TRUE);
+		DISABLE_CONTROL_ACTION(0, LockboxInputNothing, TRUE);
+		DISABLE_CONTROL_ACTION(0, INPUT_MOVE_LR, TRUE);
+		DISABLE_CONTROL_ACTION(0, INPUT_MELEE_ATTACK_LIGHT, TRUE);
+		DISABLE_CONTROL_ACTION(0, INPUT_MELEE_ATTACK_HEAVY, TRUE);
+		DISABLE_CONTROL_ACTION(0, INPUT_MELEE_ATTACK_ALTERNATE, TRUE);
+
+		DrawLockboxTrace(inst, stageIndex);
+
+		const bool isHub = stageIndex == LbStageIdle || stageIndex == LbStageAction;
+		MiniGameState& m = inst.Mini;
+		if (!isHub || (m.Flags & LbFlagLeave))
+			return;
+
+		const bool holding = IS_DISABLED_CONTROL_PRESSED(0, LockboxInputDrill) != 0;
+
+		if (stageIndex == LbStageIdle)
+		{
+			if (holding)
+			{
+				LockboxRequestStage(m, LbStageAction);
+			}
+			else if (PAD::IS_CONTROL_JUST_PRESSED(0, LockboxInputExit)
+				&& (GET_GAME_TIMER() - inst.ActivationTime) > LockboxExitGraceMs)
+			{
+				LockboxRequestStage(m, LbStageExit);
+			}
+			return;
+		}
+
+		if (IS_DISABLED_CONTROL_JUST_PRESSED(0, LockboxInputReward))
+			LockboxRequestStage(m, LbStageReward);
+		else if (IS_DISABLED_CONTROL_JUST_PRESSED(0, LockboxInputKeycard))
+			LockboxRequestStage(m, LbStageKeycard);
+		else if (IS_DISABLED_CONTROL_JUST_PRESSED(0, LockboxInputNothing))
+			LockboxRequestStage(m, LbStageNoReward);
+		else if (!holding)
+			LockboxRequestStage(m, LbStageIdle);
+	}
+
+	static bool StageDone_Lockbox(InteractableInstance& inst, size_t stageIndex)
+	{
+		if (stageIndex == LbStageIdle || stageIndex == LbStageAction)
+			return (inst.Mini.Flags & LbFlagLeave) != 0;
+
+		return IsStageFinished(inst, inst.Def->Stages[stageIndex]);
+	}
+
+	static size_t GetNextStage_Lockbox(InteractableInstance& inst, size_t currentStage)
+	{
+		MiniGameState& m = inst.Mini;
+
+		switch (currentStage)
+		{
+		case LbStageEnter:
+		case LbStageTransToIdle:
+			return LbStageIdle;
+
+		case LbStageIdle:
+		case LbStageAction:
+			m.Flags &= ~LbFlagLeave;
+			return m.NextStage;
+
+		case LbStageReward:
+		case LbStageKeycard:
+		case LbStageNoReward:
+		{
+			const int outcome = (currentStage == LbStageReward) ? LbOutcomeReward
+				: (currentStage == LbStageKeycard) ? LbOutcomeKeycard
+				: LbOutcomeNothing;
+			SetLockboxOutcome(inst, m.Step, outcome);
+
+			DeleteLockboxRewardProp(inst, (size_t)LbSlotMoneyBag);
+			DeleteLockboxRewardProp(inst, (size_t)LbSlotKeycard);
+
+			const int next = FirstUnopenedLockbox(inst);
+			if (next < 0)
+				return inst.Def->Stages.size();
+
+			m.Step = next;
+			return LockboxNextBoxStage;
+		}
+
+		default:
+			return inst.Def->Stages.size();
+		}
+	}
+
+	static void CustomCleanup_Lockbox(InteractableInstance& inst)
+	{
+		inst.Mini.Flags &= ~LbFlagLeave;
+
+		if (FirstUnopenedLockbox(inst) < 0)
+			inst.bCleanupDone = true;
+	}
+
+	static const char* GetHint_Lockbox(InteractableInstance& inst, size_t stageIndex)
+	{
+		switch (stageIndex)
+		{
+		case LbStageAction:
+			return "~INPUT_MOVE_LEFT_ONLY~ Reward~n~~INPUT_MOVE_RIGHT_ONLY~ Keycard~n~~INPUT_JUMP~ Nothing";
+
+		case LbStageEnter:
+		case LbStageIdle:
+		case LbStageTransToIdle:
+			return "Hold ~INPUT_ATTACK~ to drill into the lockers.~n~~INPUT_CONTEXT~ to stop drilling the lockers.";
+
+		default:
+			return nullptr;
+		}
+	}
+
 	// ========================================================================
 	//  5. DEFINITIONS
 	//     Adding a new grab stack is one line in vInteractables, e.g.
@@ -1912,7 +2146,8 @@ namespace sub::Spooner::Interactables
 				.SpawnedByHook())
 			.AddStage(Stage(30000)
 				.PrimaryPropClip("pickup_bus_schedule_schedule")
-				.PlayerClip("pickup_bus_schedule"))
+				.PlayerClip("pickup_bus_schedule")
+				.CamAnim("pickup_bus_schedule_cam"))
 			.DeletePropsWhenDone()
 			.StandOffset(0.0f, 0.0f, 0.10f)
 			.InteractRange(1.0f)
@@ -2006,10 +2241,7 @@ namespace sub::Spooner::Interactables
 			.RandomPrimaryModel({ TrContainer01a, TrContainer01b, TrContainer01c, TrContainer01d, TrContainer01e,
 								  TrContainer01f, TrContainer01g, TrContainer01h, TrContainer01i })
 			.AddExtraProp(ExtraProp("Duffel Bag", BagFallback).MatchWornBag().AttachToPlayer())
-			.AddExtraProp(ExtraProp("Angle Grinder", TrGrinder01a)
-				.AttachToPrimaryProp()
-				.StartsHidden()
-				.SpawnsAtPlacement())
+			.AddExtraProp(ExtraProp("Angle Grinder", TrGrinder01a).AttachToPlayer(AttachBone::LeftWrist))
 			.AddExtraProp(ExtraProp("Lock", TrLock01a)
 				.AttachToPrimaryProp(Vector3(0.0f, -1.8130f, 1.2000f))
 				.SpawnsAtPlacement()
@@ -2088,7 +2320,8 @@ namespace sub::Spooner::Interactables
 			.PrimaryPropClip((base + "_glass_display").c_str())
 			.ExtraPropClip(1, (base + "_cutter").c_str())
 			.ExtraPropClip(0, (base + "_bag").c_str())
-			.Facial((base + "_facial").c_str());
+			.Facial((base + "_facial").c_str())
+			.CamAnim((base + "_cam").c_str());
 	}
 
 	static const char* const StealPaintingDict = "anim_heist@hs3f@ig11_steal_painting@male@";
@@ -2186,13 +2419,15 @@ namespace sub::Spooner::Interactables
 				.PrimaryPropClip("enter_glass_display")
 				.ExtraPropClip(1, "enter_cutter")
 				.ExtraPropClip(0, "enter_bag")
-				.Facial("enter_facial"))
+				.Facial("enter_facial")
+				.CamAnim("enter_cam"))
 			.AddStage(Stage(NoTimeout)
 				.PlayerClip("idle")
 				.PrimaryPropClip("idle_glass_display")
 				.ExtraPropClip(1, "idle_cutter")
 				.ExtraPropClip(0, "idle_bag")
 				.Facial("idle_facial")
+				.CamAnim("idle_cam")
 				.LoopsUntilDone())
 			.AddStage(Stage(NoTimeout)
 				.PlayerClip("cutting_loop")
@@ -2200,6 +2435,7 @@ namespace sub::Spooner::Interactables
 				.ExtraPropClip(1, "cutting_loop_cutter")
 				.ExtraPropClip(0, "cutting_loop_bag")
 				.Facial("cutting_loop_facial")
+				.CamAnim("cutting_loop_cam")
 				.LoopsUntilDone())
 			.AddStage(MakeOverheatStage(1))
 			.AddStage(MakeOverheatStage(2))
@@ -2210,19 +2446,22 @@ namespace sub::Spooner::Interactables
 				.ExtraPropClip(0, "success_bag")
 				.ExtraPropClip(2, "success_glass_display_cut")
 				.ExtraPropClip(3, "success_glass_piece")
-				.Facial("success_facial"))
+				.Facial("success_facial")
+				.CamAnim("success_cam"))
 			.AddStage(Stage(10000)
 				.PlayerClip("exit")
 				.PrimaryPropClip("exit_glass_display")
 				.ExtraPropClip(1, "exit_cutter")
 				.ExtraPropClip(0, "exit_bag")
-				.Facial("exit_facial"))
+				.Facial("exit_facial")
+				.CamAnim("exit_cam"))
 			.AddStage(Stage(10000)
 				.PlayerClip("enter_alt")
 				.PrimaryPropClip("enter_alt_glass_display")
 				.ExtraPropClip(1, "enter_alt_cutter")
 				.ExtraPropClip(0, "enter_alt_bag")
-				.Facial("enter_alt_facial"))
+				.Facial("enter_alt_facial")
+				.CamAnim("enter_alt_cam"))
 			.KeepPropsWhenDone()
 			.Repeatable()
 			.StandOffset(0.0f, -1.0f, 1.0f)
@@ -2415,13 +2654,13 @@ namespace sub::Spooner::Interactables
 
 	static Interactable MakeGrabCashFromTrolley1()
 	{
-		return Interactable("Grab Cash From Trolley 1", TrolleyCash)
+		return Interactable("Grab Cash From Trolley", TrolleyCash)
 			.AnimDict("anim@heists@ornate_bank@grab_cash")
 			.AddExtraProp(ExtraProp("Duffel Bag", BagFallback).MatchWornBag().AttachToPlayer())
 			.AddStage(Stage(6000)
 				.ExtraPropClip(0, "bag_intro")
 				.PlayerClip("intro"))
-			.AddStage(Stage(30000)
+			.AddStage(Stage(90000)
 				.PrimaryPropClip("cart_cash_dissapear")
 				.ExtraPropClip(0, "bag_grab")
 				.PlayerClip("grab"))
@@ -2436,13 +2675,13 @@ namespace sub::Spooner::Interactables
 
 	static Interactable MakeGrabCashFromTrolley2()
 	{
-		return Interactable("Grab Cash From Trolley 2", TrolleyCashDiamondCasino)
+		return Interactable("Grab Cash From Trolley (Diamond Casino)", TrolleyCashDiamondCasino)
 			.AnimDict("anim@heists@ornate_bank@grab_cash")
 			.AddExtraProp(ExtraProp("Duffel Bag", BagFallback).MatchWornBag().AttachToPlayer())
 			.AddStage(Stage(6000)
 				.ExtraPropClip(0, "bag_intro")
 				.PlayerClip("intro"))
-			.AddStage(Stage(30000)
+			.AddStage(Stage(90000)
 				.PrimaryPropClip("cart_cash_dissapear")
 				.ExtraPropClip(0, "bag_grab")
 				.PlayerClip("grab"))
@@ -2463,7 +2702,7 @@ namespace sub::Spooner::Interactables
 			.AddStage(Stage(6000)
 				.ExtraPropClip(0, "bag_intro")
 				.PlayerClip("intro"))
-			.AddStage(Stage(60000)
+			.AddStage(Stage(90000)
 				.PrimaryPropClip("cart_cash_dissapear")
 				.ExtraPropClip(0, "bag_grab")
 				.PlayerClip("grab"))
@@ -2484,7 +2723,7 @@ namespace sub::Spooner::Interactables
 			.AddStage(Stage(6000)
 				.ExtraPropClip(0, "bag_intro")
 				.PlayerClip("intro"))
-			.AddStage(Stage(60000)
+			.AddStage(Stage(90000)
 				.PrimaryPropClip("cart_cash_dissapear")
 				.ExtraPropClip(0, "bag_grab")
 				.PlayerClip("grab"))
@@ -2499,13 +2738,13 @@ namespace sub::Spooner::Interactables
 
 	static Interactable MakeGrabGoldFromTrolley2()
 	{
-		return Interactable("Grab Gold From Trolley 2", TrolleyGoldDiamondCasino)
+		return Interactable("Grab Gold From Trolley (Diamond Casino)", TrolleyGoldDiamondCasino)
 			.AnimDict("anim@heists@ornate_bank@grab_cash")
 			.AddExtraProp(ExtraProp("Duffel Bag", BagFallback).MatchWornBag().AttachToPlayer())
 			.AddStage(Stage(6000)
 				.ExtraPropClip(0, "bag_intro")
 				.PlayerClip("intro"))
-			.AddStage(Stage(60000)
+			.AddStage(Stage(90000)
 				.PrimaryPropClip("cart_cash_dissapear")
 				.ExtraPropClip(0, "bag_grab")
 				.PlayerClip("grab"))
@@ -2529,7 +2768,8 @@ namespace sub::Spooner::Interactables
 			.AddExtraProp(ExtraProp("Root B", JewelCabRootB1).StartsHidden().SpawnedByHook())
 			.AddStage(Stage(30000)
 				.PlayerClip("smash_case_a")
-				.Facial("smash_case_a_facial"))
+				.Facial("smash_case_a_facial")
+				.CamAnim("smash_case_a_cam"))
 			.KeepPropsWhenDone()
 			.StandOffset(0.0f, -0.80f, 0.55f)
 			.InteractRange(0.50f)
@@ -2642,13 +2882,22 @@ namespace sub::Spooner::Interactables
 			.AddExtraProp(ExtraProp("Ammobox", SandAmmoBox)
 				.AttachToPrimaryProp()
 				.KeepWhenDone())
+			.AddExtraProp(ExtraProp("Cash Bag", SandCashBag)
+				.AttachToPrimaryProp())
+			.AddExtraProp(ExtraProp("Cash Bag", SandCashBag)
+				.AttachToPrimaryProp())
+			.AddExtraProp(ExtraProp("Cash Bag", SandCashBag)
+				.AttachToPrimaryProp())
 			.AddStage(Stage(60000)
-				.DetachExtraProp(0)
-				.DetachExtraProp(1)
 				.PlayerClip("action")
 				.Facial("action_facial")
+				.CamAnim("action_cam")
 				.PrimaryPropClip("action_sand_pile")
-				.ExtraPropClip(1, "action_ammo_box"))
+				.ExtraPropClip(0, "action_sand_dug")
+				.ExtraPropClip(1, "action_ammo_box")
+				.ExtraPropClip(2, "action_cash_bag_01")
+				.ExtraPropClip(3, "action_cash_bag_02")
+				.ExtraPropClip(4, "action_cash_bag_03"))
 			.AddEndState(EndState::Primary().Alpha(0).Collision(CollisionState::Off))
 			.KeepPropsWhenDone()
 			.StandOffset(0.0f, 0.0f, 1.10f)
@@ -2666,13 +2915,22 @@ namespace sub::Spooner::Interactables
 			.AddExtraProp(ExtraProp("Ammobox", SandAmmoBox)
 				.AttachToPrimaryProp()
 				.KeepWhenDone())
+			.AddExtraProp(ExtraProp("Cash Bag", SandCashBag)
+				.AttachToPrimaryProp())
+			.AddExtraProp(ExtraProp("Cash Bag", SandCashBag)
+				.AttachToPrimaryProp())
+			.AddExtraProp(ExtraProp("Cash Bag", SandCashBag)
+				.AttachToPrimaryProp())
 			.AddStage(Stage(60000)
-				.DetachExtraProp(0)
-				.DetachExtraProp(1)
 				.PlayerClip("action")
 				.Facial("action_facial")
+				.CamAnim("action_cam")
 				.PrimaryPropClip("action_sand_pile")
-				.ExtraPropClip(1, "action_ammo_box"))
+				.ExtraPropClip(0, "action_sand_dug")
+				.ExtraPropClip(1, "action_ammo_box")
+				.ExtraPropClip(2, "action_cash_bag_01")
+				.ExtraPropClip(3, "action_cash_bag_02")
+				.ExtraPropClip(4, "action_cash_bag_03"))
 			.AddEndState(EndState::Primary().Alpha(0).Collision(CollisionState::Off))
 			.KeepPropsWhenDone()
 			.StandOffset(0.0f, 0.0f, 1.10f)
@@ -2692,7 +2950,9 @@ namespace sub::Spooner::Interactables
 				.PrimaryPropClip("action_chest")
 				.PlayerClip("action_male")
 				.ExtraPropClip(0, "action_coinpile")
-				.ExtraPropClip(1, "action_coin"))
+				.ExtraPropClip(1, "action_coin")
+				.Facial("action_male_facial")
+				.CamAnim("action_cam"))
 			.KeepPropsWhenDone()
 			.StandOffset(0.0f, -0.85f, 1.10f)
 			.InteractRange(0.50f)
@@ -2711,7 +2971,9 @@ namespace sub::Spooner::Interactables
 				.PrimaryPropClip("action_chest")
 				.PlayerClip("action_male")
 				.ExtraPropClip(0, "action_goldpile")
-				.ExtraPropClip(1, "action_goldcoin"))
+				.ExtraPropClip(1, "action_goldcoin")
+				.Facial("action_male_facial")
+				.CamAnim("action_cam"))
 			.KeepPropsWhenDone()
 			.StandOffset(0.0f, -0.85f, 1.15f)
 			.InteractRange(1.00f)
@@ -2860,6 +3122,49 @@ namespace sub::Spooner::Interactables
 			.OnCleanup(&CustomCleanup_Safe);
 	}
 
+	static Interactable MakeLockboxPattern1()
+	{
+		return Interactable("Break Into Lockbox (Pattern 1)", SecCabinet1a)
+			.RandomPrimaryModel({ SecCabinet1a, SecCabinet1b, SecCabinet1c })
+			.AnimDict(LockboxDicts[0])
+			.AddExtraProp(ExtraProp("Duffel Bag", BagFallback).MatchWornBag().AttachToPlayer())
+			.AddExtraProp(ExtraProp("Vault Drill", LockboxDrill).AttachToPlayer(AttachBone::RightWrist))
+			.AddExtraProp(ExtraProp("Money Bag", LockboxMoneyBag).SpawnedByHook())
+			.AddExtraProp(ExtraProp("Keycard", LockboxKeycard).SpawnedByHook())
+			.AddStage(MakeLockboxStage("enter", 10000, false)
+				.CamAnim("enter_cam"))
+			.AddStage(MakeLockboxStage("idle", NoTimeout, true)
+				.CamAnim("idle_cam"))
+			.AddStage(MakeLockboxStage("action", NoTimeout, true)
+				.CamAnim("action_cam"))
+			.AddStage(MakeLockboxStage("trans_to_idle", 10000, false)
+				.CamAnim("trans_to_idle_cam"))
+			.AddStage(MakeLockboxStage("reward", 20000, false)
+				.ExtraPropClip(LbSlotMoneyBag, "reward_ch_prop_ch_moneybag_01a")
+				.CamAnim("reward_cam"))
+			.AddStage(MakeLockboxStage("reward_keycard", 20000, false)
+				.ExtraPropClip(LbSlotKeycard, "reward_keycard_prop_m32_cbkeycard_01")
+				.Facial("reward_keycard_facial")
+				.CamAnim("reward_cam"))
+			.AddStage(MakeLockboxStage("no_reward", 20000, false)
+				.CamAnim("no_reward_cam"))
+			.AddStage(MakeLockboxStage("exit", 10000, false)
+				.CamAnim("exit_cam"))
+			.KeepPropsWhenDone()
+			.Repeatable()
+			.StandOffset(0.0f, -0.45f, 1.05f)
+			.InteractRange(0.50f)
+			.SlideToMark(8.0f, -1.0f)
+			.UnarmedDuringScene()
+			.OnSpawn(&SpawnLockboxPersistentProps)
+			.OnStageStart(&OnStageStart_Lockbox)
+			.OnStageTick(&OnStageTick_Lockbox)
+			.StageEndsWhen(&StageDone_Lockbox)
+			.PickNextStage(&GetNextStage_Lockbox)
+			.OnCleanup(&CustomCleanup_Lockbox)
+			.HintFor(&GetHint_Lockbox);
+	}
+
 	std::vector<InteractableDefinition> vInteractables =
 	{
 		MakeGrabStack("Grab Cash",       CashStack,      GrabCashDict, "grab_cash"),
@@ -2927,6 +3232,8 @@ namespace sub::Spooner::Interactables
 		MakeCrackSafe3(),
 		MakeCrackHeistSafe1(),
 		MakeCrackHeistSafe2(),
+
+		MakeLockboxPattern1(),
 	};
 
 	std::vector<InteractableInstance> vActiveInteractables;
@@ -3071,7 +3378,7 @@ namespace sub::Spooner::Interactables
 
 		if (!stage.FacialClip.empty())
 		{
-			PED::PLAY_FACIAL_ANIM(myPed.Handle(), stage.FacialClip.c_str(), inst.Def->AnimDict.c_str());
+			PED::PLAY_FACIAL_ANIM(myPed.Handle(), stage.FacialClip.c_str(), CurrentAnimDict(inst));
 		}
 
 		PlayStageCam(inst, stage);
@@ -3088,7 +3395,7 @@ namespace sub::Spooner::Interactables
 				{
 					TASK_PLAY_ANIM(
 						myPed.Handle(),
-						inst.Def->AnimDict.c_str(), p.ClipName.c_str(),
+						ParticipantDict(inst, p), p.ClipName.c_str(),
 						stage.BlendIn, stage.BlendOut,
 						stage.PlayAnim.DurationMs, stage.PlayAnim.Flag, stage.PlayAnim.PlaybackRate,
 						stage.PlayAnim.LockPos, stage.PlayAnim.LockPos, stage.PlayAnim.LockPos
@@ -3098,7 +3405,7 @@ namespace sub::Spooner::Interactables
 				{
 					TASK::TASK_SYNCHRONIZED_SCENE(
 						myPed.Handle(), playerScene,
-						inst.Def->AnimDict.c_str(), p.ClipName.c_str(),
+						ParticipantDict(inst, p), p.ClipName.c_str(),
 						stage.BlendIn, stage.BlendOut,
 						stage.Flags, stage.RagdollBlockingFlags, stage.MoverBlendDelta, stage.IkFlags
 					);
@@ -3107,7 +3414,7 @@ namespace sub::Spooner::Interactables
 					{
 						ENTITY::PLAY_SYNCHRONIZED_ENTITY_ANIM(
 							myPed.Handle(), playerScene,
-							p.ClipName.c_str(), inst.Def->AnimDict.c_str(),
+							p.ClipName.c_str(), ParticipantDict(inst, p),
 							stage.BlendIn, stage.BlendOut, stage.PropFlags, stage.PlaybackRate
 						);
 					}
@@ -3307,6 +3614,16 @@ namespace sub::Spooner::Interactables
 		Vector3 myPos = myPed.GetPosition();
 		bool bAnyInstanceDead = false;
 
+		bool bAnySequenceRunning = false;
+		for (const auto& other : vActiveInteractables)
+		{
+			if (other.bActivated && !other.bCleanupDone)
+			{
+				bAnySequenceRunning = true;
+				break;
+			}
+		}
+
 		for (auto& inst : vActiveInteractables)
 		{
 			if (!inst.Ent.handle.Exists())
@@ -3356,6 +3673,11 @@ namespace sub::Spooner::Interactables
 					inst.Def->OnStageTick(inst, inst.CurrentStage);
 
 				const InteractableStage& stage = inst.Def->Stages[inst.CurrentStage];
+				const char* hint = inst.Def->GetHint ? inst.Def->GetHint(inst, inst.CurrentStage) : nullptr;
+				if (!hint && stage.LoopUntilInteract)
+					hint = "Press ~INPUT_CONTEXT~ again to stop.";
+				if (hint)
+					Game::CustomHelpText::ShowHeld(hint);
 
 				bool stageShouldEnd;
 				if (inst.Def->StageDone)
@@ -3525,7 +3847,8 @@ namespace sub::Spooner::Interactables
 
 			if ((dx * dx + dy * dy + dz * dz) <= range * range)
 			{
-				Game::CustomHelpText::ShowTimedText("Press ~INPUT_CONTEXT~ to interact.", 4000);
+				if (!bAnySequenceRunning)
+					Game::CustomHelpText::ShowHeld("Press ~INPUT_CONTEXT~ to interact.");
 
 				if (PAD::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT))
 				{

@@ -131,6 +131,7 @@ namespace sub::Spooner::Interactables
 	using ResolveParticipantsFn = void(*)(InteractableInstance&, size_t stageIndex, std::vector<SceneParticipant>& participants);
 	using OnIdleTickFn = void(*)(InteractableInstance&);
 	using StageDoneFn = bool(*)(InteractableInstance&, size_t stageIndex);
+	using GetHintFn = const char* (*)(InteractableInstance&, size_t stageIndex);
 
 	struct InteractableDefinition
 	{
@@ -171,6 +172,7 @@ namespace sub::Spooner::Interactables
 		bool PrimaryPropKeepsOwnOrigin = false;
 		Hash SceneWeapon = 0;
 		StageDoneFn StageDone = nullptr;
+		GetHintFn GetHint = nullptr;
 	};
 
 	struct ExtraPropRuntime
@@ -219,6 +221,7 @@ namespace sub::Spooner::Interactables
 		Vector3 SceneBasePos;
 		float SceneBaseYaw = 0.0f;
 		int SceneCam = 0;
+		std::string ActiveAnimDict;
 	};
 
 	struct KnownBagVariant
@@ -393,6 +396,7 @@ namespace sub::Spooner::Interactables
 		Interactable& EquipDuringScene(Hash weapon) { d.SceneWeapon = weapon; return *this; }
 
 		Interactable& StageEndsWhen(StageDoneFn fn) { d.StageDone = fn; return *this; }
+		Interactable& HintFor(GetHintFn fn) { d.GetHint = fn; return *this; }
 
 		InteractableDefinition Build() const { return d; }
 		operator InteractableDefinition() const { return d; }

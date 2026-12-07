@@ -20,33 +20,38 @@ typedef unsigned long DWORD;
 
 namespace Game
 {
-	class CustomHelpText final
-	{
-	private:
-		static DWORD _timer;
-		static std::string _tag;
-		static std::string _text;
+    class CustomHelpText final
+    {
+    private:
+        static DWORD _timer;
+        static std::string _tag;
+        static std::string _text;
 
-		static bool Drawing();
+        static std::string _heldText;
+        static std::string _heldFormatted;
+        static DWORD _heldLastTick;
 
-	public:
-		static void SetTag(const std::string& newTag);
+        static bool Drawing();
 
-		static void SetText(const std::string& newText);
+    public:
+        static void SetTag(const std::string& newTag);
 
-		static void ShowThisFrame(const std::string& textToShow);
-		static void ShowThisFrame(std::ostream& s);
-		static void ShowThisFrame(std::wostream& s);
-		static void ShowThisFrame();
+        static void SetText(const std::string& newText);
 
-		static void End();
+        static void ShowThisFrame(const std::string& textToShow);
+        static void ShowThisFrame(std::ostream& s);
+        static void ShowThisFrame(std::wostream& s);
+        static void ShowThisFrame();
 
-		static void Tick();
+        static void End();
 
-		static void ShowTimedText(const std::string& text, DWORD how_many_ms);
-		static void ShowTimedText(std::ostream& s, DWORD how_many_ms);
-		static void ShowTimedText(std::wostream& s, DWORD how_many_ms);
-	};
+        static void Tick();
+
+        static void ShowTimedText(const std::string& text, DWORD how_many_ms);
+        static void ShowTimedText(std::ostream& s, DWORD how_many_ms);
+        static void ShowTimedText(std::wostream& s, DWORD how_many_ms);
+
+        static void ShowHeld(const std::string& text);
+    };
 
 }
-
