@@ -129,7 +129,7 @@ namespace sub::Spooner::Interactables
 	static const Hash TrolleyGoldDiamondCasino = GET_HASH_KEY("ch_prop_gold_trolly_01b");
 	static const Hash ItemCash = GET_HASH_KEY("hei_prop_heist_cash_pile");
 	static const Hash ItemDiamonds = GET_HASH_KEY("ch_prop_vault_dimaondbox_01a");
-	static const Hash ItemGold = GET_HASH_KEY("hei_prop_heist_gold_bar");
+	static const Hash ItemGold = GET_HASH_KEY("ch_prop_gold_bar_01a");
 
 	static const Hash JewelCabinet = GET_HASH_KEY("p_new_j_counter_02");
 	static const Hash JewelCabGlass = GET_HASH_KEY("p_counter_02_glass");
@@ -2194,6 +2194,7 @@ namespace sub::Spooner::Interactables
 		const float* b = B.Half;
 
 		float R[3][3], AbsR[3][3];
+
 		for (int i = 0; i < 3; i++)
 		{
 			for (int j = 0; j < 3; j++)
@@ -2204,44 +2205,64 @@ namespace sub::Spooner::Interactables
 		}
 
 		const Vector3 d = B.Center - A.Center;
-		const float t[3] = { Dot3(d, A.Axis[0]), Dot3(d, A.Axis[1]), Dot3(d, A.Axis[2]) };
+		const float t[3] = {
+			Dot3(d, A.Axis[0]),
+			Dot3(d, A.Axis[1]),
+			Dot3(d, A.Axis[2])
+		};
 
 		for (int i = 0; i < 3; i++)
 		{
-			if (fabsf(t[i]) > a[i] + b[0] * AbsR[i][0] + b[1] * AbsR[i][1] + b[2] * AbsR[i][2])
+			if (fabsf(t[i]) > a[i] +
+				b[0] * AbsR[i][0] +
+				b[1] * AbsR[i][1] +
+				b[2] * AbsR[i][2])
 				return false;
 		}
 
 		for (int j = 0; j < 3; j++)
 		{
-			const float ra = a[0] * AbsR[0][j] + a[1] * AbsR[1][j] + a[2] * AbsR[2][j];
-			if (fabsf(t[0] * R[0][j] + t[1] * R[1][j] + t[2] * R[2][j]) > ra + b[j])
+			const float ra =
+				a[0] * AbsR[0][j] +
+				a[1] * AbsR[1][j] +
+				a[2] * AbsR[2][j];
+
+			const float distance =
+				t[0] * R[0][j] +
+				t[1] * R[1][j] +
+				t[2] * R[2][j];
+
+			if (fabsf(distance) > ra + b[j])
 				return false;
 		}
 
-		float ra, rb;
+		for (int i = 0; i < 3; i++)
+		{
+			const int i1 = (i + 1) % 3;
+			const int i2 = (i + 2) % 3;
 
-		ra = a[1] * AbsR[2][0] + a[2] * AbsR[1][0]; rb = b[1] * AbsR[0][2] + b[2] * AbsR[0][1];
-		if (fabsf(t[2] * R[1][0] - t[1] * R[2][0]) > ra + rb) return false;
-		ra = a[1] * AbsR[2][1] + a[2] * AbsR[1][1]; rb = b[0] * AbsR[0][2] + b[2] * AbsR[0][0];
-		if (fabsf(t[2] * R[1][1] - t[1] * R[2][1]) > ra + rb) return false;
-		ra = a[1] * AbsR[2][2] + a[2] * AbsR[1][2]; rb = b[0] * AbsR[0][1] + b[1] * AbsR[0][0];
-		if (fabsf(t[2] * R[1][2] - t[1] * R[2][2]) > ra + rb) return false;
+			for (int j = 0; j < 3; j++)
+			{
+				const int j1 = (j + 1) % 3;
+				const int j2 = (j + 2) % 3;
 
-		ra = a[0] * AbsR[2][0] + a[2] * AbsR[0][0]; rb = b[1] * AbsR[1][2] + b[2] * AbsR[1][1];
-		if (fabsf(t[0] * R[2][0] - t[2] * R[0][0]) > ra + rb) return false;
-		ra = a[0] * AbsR[2][1] + a[2] * AbsR[0][1]; rb = b[0] * AbsR[1][2] + b[2] * AbsR[1][0];
-		if (fabsf(t[0] * R[2][1] - t[2] * R[0][1]) > ra + rb) return false;
-		ra = a[0] * AbsR[2][2] + a[2] * AbsR[0][2]; rb = b[0] * AbsR[1][1] + b[1] * AbsR[1][0];
-		if (fabsf(t[0] * R[2][2] - t[2] * R[0][2]) > ra + rb) return false;
+				const float ra =
+					a[i1] * AbsR[i2][j] +
+					a[i2] * AbsR[i1][j];
 
-		ra = a[0] * AbsR[1][0] + a[1] * AbsR[0][0]; rb = b[1] * AbsR[2][2] + b[2] * AbsR[2][1];
-		if (fabsf(t[1] * R[0][0] - t[0] * R[1][0]) > ra + rb) return false;
-		ra = a[0] * AbsR[1][1] + a[1] * AbsR[0][1]; rb = b[0] * AbsR[2][2] + b[2] * AbsR[2][0];
-		if (fabsf(t[1] * R[0][1] - t[0] * R[1][1]) > ra + rb) return false;
-		ra = a[0] * AbsR[1][2] + a[1] * AbsR[0][2]; rb = b[0] * AbsR[2][1] + b[1] * AbsR[2][0];
-		if (fabsf(t[1] * R[0][2] - t[0] * R[1][2]) > ra + rb) return false;
-		//FUCK THIS SHIT!!!!
+				const float rb =
+					b[j1] * AbsR[i][j2] +
+					b[j2] * AbsR[i][j1];
+
+				const float distance =
+					t[i2] * R[i1][j] -
+					t[i1] * R[i2][j];
+
+				if (fabsf(distance) > ra + rb)
+					return false;
+			}
+		}
+
 		return true;
 	}
 
@@ -3384,7 +3405,7 @@ namespace sub::Spooner::Interactables
 		MakeGrabFromTrolley("Grab Diamonds From Trolley",              TrolleyDiamond,           ItemDiamonds),
 		MakeGrabFromTrolley("Grab Cash From Trolley",                  TrolleyCash,              ItemCash),
 		MakeGrabFromTrolley("Grab Cash From Trolley (Diamond Casino)", TrolleyCashDiamondCasino, ItemCash),
-		MakeGrabFromTrolley("Grab Gold From Trolley 1",                TrolleyGold,              ItemGold),
+		MakeGrabFromTrolley("Grab Gold From Trolley",				TrolleyGold,              ItemGold),
 		MakeGrabFromTrolley("Grab Gold From Trolley (Diamond Casino)", TrolleyGoldDiamondCasino, ItemGold),
 
 		MakeSmashOpenJewelCabinet(),
