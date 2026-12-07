@@ -6,6 +6,7 @@
 #include "Scripting/GTAped.h"
 #include "Scripting/GTAentity.h"
 #include "Submenus/Spooner/Submenus.h"
+#include "Scripting/World.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -2104,6 +2105,252 @@ namespace sub::Spooner::Interactables
 		}
 	}
 
+	//4J. Trolley Interactable
+	enum TrolleyStage : size_t { LtStageIntro, LtStageGrab, LtStageExit };
+	enum TrolleySlot { LtSlotBag, LtSlotItem };
+
+	static const float TrolleyBaseRate = 1.0f;
+	static const float TrolleyFastRate = 1.4f;
+
+	static const float TrolleyItemBoxScale = 1.0f;
+	static const float TrolleyBoxScale = 1.0f;
+	static const float TrolleyBagBoxScale = 0.4f;
+	static const bool  TrolleyDrawBoxes = false; //Not needed anymore but kept in case something fucks up again.
+
+	struct TrolleyItem
+	{
+		Hash Model;
+		const char* Hint;
+		Vector3 HandOffset;
+		Vector3 HandRotation;
+	};
+
+	static const std::vector<TrolleyItem> vTrolleyItems =
+	{
+		{ ItemCash,     "Hold ~INPUT_ATTACK~ to grab cash faster.",     Vector3(), Vector3() },
+		{ ItemGold,     "Hold ~INPUT_ATTACK~ to grab gold faster.",     Vector3(), Vector3() },
+		{ ItemDiamonds, "Hold ~INPUT_ATTACK~ to grab diamonds faster.", Vector3(), Vector3() },
+	};
+
+	static const TrolleyItem* FindTrolleyItem(Hash model)
+	{
+		for (const auto& item : vTrolleyItems)
+		{
+			if (item.Model == model)
+				return &item;
+		}
+		return nullptr;
+	}
+
+	struct HitBox
+	{
+		Vector3 Center;
+		Vector3 Axis[3];
+		float Half[3];
+	};
+
+	static float Dot3(const Vector3& a, const Vector3& b)
+	{
+		return a.x * b.x + a.y * b.y + a.z * b.z;
+	}
+
+	static bool NormalizeAxis(Vector3& v)
+	{
+		const float len = sqrtf(Dot3(v, v));
+		if (len < 0.0001f)
+			return false;
+		v.x /= len;
+		v.y /= len;
+		v.z /= len;
+		return true;
+	}
+
+	static bool MakeHitBox(const GTAentity& e, float scale, HitBox& out)
+	{
+		if (!e.Exists())
+			return false;
+
+		out.Center = e.GetPosition();
+		out.Axis[0] = e.RightVector();
+		out.Axis[1] = e.ForwardVector();
+		out.Axis[2] = e.UpVector();
+		for (int i = 0; i < 3; i++)
+		{
+			if (!NormalizeAxis(out.Axis[i]))
+				return false;
+		}
+
+		Vector3 d1, d2;
+		e.ModelDimensions(d1, d2);
+		out.Half[0] = fmaxf(fabsf(d1.x), fabsf(d2.x)) * scale;
+		out.Half[1] = fmaxf(fabsf(d1.y), fabsf(d2.y)) * scale;
+		out.Half[2] = fmaxf(fabsf(d1.z), fabsf(d2.z)) * scale;
+		return true;
+	}
+
+	static bool HitBoxesOverlap(const HitBox& A, const HitBox& B)
+	{
+		const float* a = A.Half;
+		const float* b = B.Half;
+
+		float R[3][3], AbsR[3][3];
+		for (int i = 0; i < 3; i++)
+		{
+			for (int j = 0; j < 3; j++)
+			{
+				R[i][j] = Dot3(A.Axis[i], B.Axis[j]);
+				AbsR[i][j] = fabsf(R[i][j]) + 0.00001f;
+			}
+		}
+
+		const Vector3 d = B.Center - A.Center;
+		const float t[3] = { Dot3(d, A.Axis[0]), Dot3(d, A.Axis[1]), Dot3(d, A.Axis[2]) };
+
+		for (int i = 0; i < 3; i++)
+		{
+			if (fabsf(t[i]) > a[i] + b[0] * AbsR[i][0] + b[1] * AbsR[i][1] + b[2] * AbsR[i][2])
+				return false;
+		}
+
+		for (int j = 0; j < 3; j++)
+		{
+			const float ra = a[0] * AbsR[0][j] + a[1] * AbsR[1][j] + a[2] * AbsR[2][j];
+			if (fabsf(t[0] * R[0][j] + t[1] * R[1][j] + t[2] * R[2][j]) > ra + b[j])
+				return false;
+		}
+
+		float ra, rb;
+
+		ra = a[1] * AbsR[2][0] + a[2] * AbsR[1][0]; rb = b[1] * AbsR[0][2] + b[2] * AbsR[0][1];
+		if (fabsf(t[2] * R[1][0] - t[1] * R[2][0]) > ra + rb) return false;
+		ra = a[1] * AbsR[2][1] + a[2] * AbsR[1][1]; rb = b[0] * AbsR[0][2] + b[2] * AbsR[0][0];
+		if (fabsf(t[2] * R[1][1] - t[1] * R[2][1]) > ra + rb) return false;
+		ra = a[1] * AbsR[2][2] + a[2] * AbsR[1][2]; rb = b[0] * AbsR[0][1] + b[1] * AbsR[0][0];
+		if (fabsf(t[2] * R[1][2] - t[1] * R[2][2]) > ra + rb) return false;
+
+		ra = a[0] * AbsR[2][0] + a[2] * AbsR[0][0]; rb = b[1] * AbsR[1][2] + b[2] * AbsR[1][1];
+		if (fabsf(t[0] * R[2][0] - t[2] * R[0][0]) > ra + rb) return false;
+		ra = a[0] * AbsR[2][1] + a[2] * AbsR[0][1]; rb = b[0] * AbsR[1][2] + b[2] * AbsR[1][0];
+		if (fabsf(t[0] * R[2][1] - t[2] * R[0][1]) > ra + rb) return false;
+		ra = a[0] * AbsR[2][2] + a[2] * AbsR[0][2]; rb = b[0] * AbsR[1][1] + b[1] * AbsR[1][0];
+		if (fabsf(t[0] * R[2][2] - t[2] * R[0][2]) > ra + rb) return false;
+
+		ra = a[0] * AbsR[1][0] + a[1] * AbsR[0][0]; rb = b[1] * AbsR[2][2] + b[2] * AbsR[2][1];
+		if (fabsf(t[1] * R[0][0] - t[0] * R[1][0]) > ra + rb) return false;
+		ra = a[0] * AbsR[1][1] + a[1] * AbsR[0][1]; rb = b[0] * AbsR[2][2] + b[2] * AbsR[2][0];
+		if (fabsf(t[1] * R[0][1] - t[0] * R[1][1]) > ra + rb) return false;
+		ra = a[0] * AbsR[1][2] + a[1] * AbsR[0][2]; rb = b[0] * AbsR[2][1] + b[1] * AbsR[2][0];
+		if (fabsf(t[1] * R[0][2] - t[0] * R[1][2]) > ra + rb) return false;
+		//FUCK THIS SHIT!!!!
+		return true;
+	}
+
+	static void DrawHitBox(const HitBox& box, RGBA colour)
+	{
+		Vector3 c[8];
+		for (int i = 0; i < 8; i++)
+		{
+			const float sx = (i & 1) ? 1.0f : -1.0f;
+			const float sy = (i & 2) ? 1.0f : -1.0f;
+			const float sz = (i & 4) ? 1.0f : -1.0f;
+			c[i] = box.Center
+				+ box.Axis[0] * (box.Half[0] * sx)
+				+ box.Axis[1] * (box.Half[1] * sy)
+				+ box.Axis[2] * (box.Half[2] * sz);
+		}
+
+		static const int edges[12][2] =
+		{
+			{ 0,1 },{ 2,3 },{ 4,5 },{ 6,7 },
+			{ 0,2 },{ 1,3 },{ 4,6 },{ 5,7 },
+			{ 0,4 },{ 1,5 },{ 2,6 },{ 3,7 }
+		};
+		for (const auto& e : edges)
+			World::DrawLine(c[e[0]], c[e[1]], colour);
+	}
+
+	static void SetTrolleyItemVisible(InteractableInstance& inst, bool visible)
+	{
+		if (inst.ExtraEnts.size() <= (size_t)LtSlotItem)
+			return;
+
+		SpoonerEntity& item = inst.ExtraEnts[LtSlotItem];
+		if (item.handle.Exists() && item.handle.IsVisible() != visible)
+			item.handle.SetVisible(visible);
+	}
+
+	static void UpdateTrolleyItem(InteractableInstance& inst)
+	{
+		if (inst.ExtraEnts.size() <= (size_t)LtSlotItem || !inst.ExtraEnts[LtSlotItem].handle.Exists())
+			return;
+
+		HitBox itemBox;
+		if (!MakeHitBox(inst.ExtraEnts[LtSlotItem].handle, TrolleyItemBoxScale, itemBox))
+			return;
+
+		HitBox trolleyBox, bagBox;
+		const bool haveTrolley = MakeHitBox(inst.Ent.handle, TrolleyBoxScale, trolleyBox);
+		const bool haveBag = MakeHitBox(inst.ExtraEnts[LtSlotBag].handle, TrolleyBagBoxScale, bagBox);
+
+		const bool touchingTrolley = haveTrolley && HitBoxesOverlap(itemBox, trolleyBox);
+		const bool touchingBag = haveBag && HitBoxesOverlap(itemBox, bagBox);
+
+		if (touchingTrolley && !touchingBag)
+			SetTrolleyItemVisible(inst, true);
+		else if (touchingBag && !touchingTrolley)
+			SetTrolleyItemVisible(inst, false);
+
+		if (TrolleyDrawBoxes)
+		{
+			DrawHitBox(itemBox, RGBA(255, 255, 0, 255));
+			if (haveTrolley) DrawHitBox(trolleyBox, RGBA(0, 255, 0, 255));
+			if (haveBag) DrawHitBox(bagBox, RGBA(0, 128, 255, 255));
+
+			std::string line = std::string("trolley ") + (touchingTrolley ? "1" : "0")
+				+ "  bag " + (touchingBag ? "1" : "0")
+				+ "  item " + (inst.ExtraEnts[LtSlotItem].handle.IsVisible() ? "shown" : "hidden");
+			Game::Print::SetupDraw(GTAfont::Impact, Vector2(0.35f, 0.35f), true, false, true);
+			Game::Print::drawstring(line, 0.5f, 0.05f);
+		}
+	}
+
+	static void OnStageStart_Trolley(InteractableInstance& inst, size_t /*stageIndex*/)
+	{
+		SetTrolleyItemVisible(inst, false);
+	}
+
+	static void OnStageTick_Trolley(InteractableInstance& inst, size_t stageIndex)
+	{
+		DISABLE_CONTROL_ACTION(0, INPUT_ATTACK, TRUE);
+		DISABLE_CONTROL_ACTION(0, INPUT_MELEE_ATTACK_LIGHT, TRUE);
+		DISABLE_CONTROL_ACTION(0, INPUT_MELEE_ATTACK_HEAVY, TRUE);
+		DISABLE_CONTROL_ACTION(0, INPUT_MELEE_ATTACK_ALTERNATE, TRUE);
+
+		if (stageIndex != LtStageGrab)
+			return;
+
+		if (inst.SyncedScene != -1)
+		{
+			const bool fast = IS_DISABLED_CONTROL_PRESSED(0, INPUT_ATTACK) != 0;
+			SET_SYNCHRONIZED_SCENE_RATE(inst.SyncedScene, fast ? TrolleyFastRate : TrolleyBaseRate);
+		}
+
+		UpdateTrolleyItem(inst);
+	}
+
+	static const char* GetHint_Trolley(InteractableInstance& inst, size_t stageIndex)
+	{
+		if (stageIndex != LtStageGrab)
+			return nullptr;
+
+		if (inst.Def->ExtraProps.size() > (size_t)LtSlotItem)
+		{
+			if (const TrolleyItem* item = FindTrolleyItem(inst.Def->ExtraProps[LtSlotItem].PropModel))
+				return item->Hint;
+		}
+		return "Hold ~INPUT_ATTACK~ to grab faster.";
+	}
+
 	// ========================================================================
 	//  5. DEFINITIONS
 	//     Adding a new grab stack is one line in vInteractables, e.g.
@@ -2652,109 +2899,36 @@ namespace sub::Spooner::Interactables
 			.OnSpawn(&SpawnContainerPersistentProps));
 	}
 
-	static Interactable MakeGrabCashFromTrolley1()
+	static Interactable MakeGrabFromTrolley(const char* label, Hash trolleyModel, Hash itemModel)
 	{
-		return Interactable("Grab Cash From Trolley", TrolleyCash)
-			.AnimDict("anim@heists@ornate_bank@grab_cash")
-			.AddExtraProp(ExtraProp("Duffel Bag", BagFallback).MatchWornBag().AttachToPlayer())
-			.AddStage(Stage(6000)
-				.ExtraPropClip(0, "bag_intro")
-				.PlayerClip("intro"))
-			.AddStage(Stage(90000)
-				.PrimaryPropClip("cart_cash_dissapear")
-				.ExtraPropClip(0, "bag_grab")
-				.PlayerClip("grab"))
-			.AddStage(Stage(6000)
-				.ExtraPropClip(0, "bag_exit")
-				.PlayerClip("exit"))
-			.KeepPropsWhenDone()
-			.StandOffset(0.0f, 0.85f, 0.65f)
-			.InteractRange(0.50f)
-			.SlideToMark(8.0f, -1.0f);
-	}
+		const TrolleyItem* item = FindTrolleyItem(itemModel);
+		const Vector3 handOffset = item ? item->HandOffset : Vector3();
+		const Vector3 handRotation = item ? item->HandRotation : Vector3();
 
-	static Interactable MakeGrabCashFromTrolley2()
-	{
-		return Interactable("Grab Cash From Trolley (Diamond Casino)", TrolleyCashDiamondCasino)
+		return Interactable(label, trolleyModel)
 			.AnimDict("anim@heists@ornate_bank@grab_cash")
 			.AddExtraProp(ExtraProp("Duffel Bag", BagFallback).MatchWornBag().AttachToPlayer())
+			.AddExtraProp(ExtraProp("Grabbed Item", itemModel)
+				.AttachToPlayer(AttachBone::LeftWrist)
+				.StartsHidden())
 			.AddStage(Stage(6000)
-				.ExtraPropClip(0, "bag_intro")
+				.ExtraPropClip(LtSlotBag, "bag_intro")
 				.PlayerClip("intro"))
 			.AddStage(Stage(90000)
 				.PrimaryPropClip("cart_cash_dissapear")
-				.ExtraPropClip(0, "bag_grab")
+				.ExtraPropClip(LtSlotBag, "bag_grab")
 				.PlayerClip("grab"))
 			.AddStage(Stage(6000)
-				.ExtraPropClip(0, "bag_exit")
+				.ExtraPropClip(LtSlotBag, "bag_exit")
 				.PlayerClip("exit"))
 			.KeepPropsWhenDone()
 			.StandOffset(0.0f, 0.85f, 0.65f)
 			.InteractRange(0.50f)
-			.SlideToMark(8.0f, -1.0f);
-	}
-
-	static Interactable MakeGrabDiamondFromTrolley1()
-	{
-		return Interactable("Grab Diamonds From Trolley", TrolleyDiamond)
-			.AnimDict("anim@heists@ornate_bank@grab_cash")
-			.AddExtraProp(ExtraProp("Duffel Bag", BagFallback).MatchWornBag().AttachToPlayer())
-			.AddStage(Stage(6000)
-				.ExtraPropClip(0, "bag_intro")
-				.PlayerClip("intro"))
-			.AddStage(Stage(90000)
-				.PrimaryPropClip("cart_cash_dissapear")
-				.ExtraPropClip(0, "bag_grab")
-				.PlayerClip("grab"))
-			.AddStage(Stage(6000)
-				.ExtraPropClip(0, "bag_exit")
-				.PlayerClip("exit"))
-			.KeepPropsWhenDone()
-			.StandOffset(0.0f, 0.85f, 0.65f)
-			.InteractRange(0.50f)
-			.SlideToMark(8.0f, -1.0f);
-	}
-
-	static Interactable MakeGrabGoldFromTrolley1()
-	{
-		return Interactable("Grab Gold From Trolley 1", TrolleyGold)
-			.AnimDict("anim@heists@ornate_bank@grab_cash")
-			.AddExtraProp(ExtraProp("Duffel Bag", BagFallback).MatchWornBag().AttachToPlayer())
-			.AddStage(Stage(6000)
-				.ExtraPropClip(0, "bag_intro")
-				.PlayerClip("intro"))
-			.AddStage(Stage(90000)
-				.PrimaryPropClip("cart_cash_dissapear")
-				.ExtraPropClip(0, "bag_grab")
-				.PlayerClip("grab"))
-			.AddStage(Stage(6000)
-				.ExtraPropClip(0, "bag_exit")
-				.PlayerClip("exit"))
-			.KeepPropsWhenDone()
-			.StandOffset(0.0f, 0.85f, 0.65f)
-			.InteractRange(0.50f)
-			.SlideToMark(8.0f, -1.0f);
-	}
-
-	static Interactable MakeGrabGoldFromTrolley2()
-	{
-		return Interactable("Grab Gold From Trolley (Diamond Casino)", TrolleyGoldDiamondCasino)
-			.AnimDict("anim@heists@ornate_bank@grab_cash")
-			.AddExtraProp(ExtraProp("Duffel Bag", BagFallback).MatchWornBag().AttachToPlayer())
-			.AddStage(Stage(6000)
-				.ExtraPropClip(0, "bag_intro")
-				.PlayerClip("intro"))
-			.AddStage(Stage(90000)
-				.PrimaryPropClip("cart_cash_dissapear")
-				.ExtraPropClip(0, "bag_grab")
-				.PlayerClip("grab"))
-			.AddStage(Stage(6000)
-				.ExtraPropClip(0, "bag_exit")
-				.PlayerClip("exit"))
-			.KeepPropsWhenDone()
-			.StandOffset(0.0f, 0.85f, 0.65f)
-			.InteractRange(0.50f)
-			.SlideToMark(8.0f, -1.0f);
+			.SlideToMark(8.0f, -1.0f)
+			.UnarmedDuringScene()
+			.OnStageStart(&OnStageStart_Trolley)
+			.OnStageTick(&OnStageTick_Trolley)
+			.HintFor(&GetHint_Trolley);
 	}
 
 	static Interactable MakeSmashOpenJewelCabinet()
@@ -3207,11 +3381,11 @@ namespace sub::Spooner::Interactables
 		MakeStealPainting5(),
 		MakeStealPainting6(),
 
-		MakeGrabDiamondFromTrolley1(),
-		MakeGrabCashFromTrolley1(),
-		MakeGrabCashFromTrolley2(),
-		MakeGrabGoldFromTrolley1(),
-		MakeGrabGoldFromTrolley2(),
+		MakeGrabFromTrolley("Grab Diamonds From Trolley",              TrolleyDiamond,           ItemDiamonds),
+		MakeGrabFromTrolley("Grab Cash From Trolley",                  TrolleyCash,              ItemCash),
+		MakeGrabFromTrolley("Grab Cash From Trolley (Diamond Casino)", TrolleyCashDiamondCasino, ItemCash),
+		MakeGrabFromTrolley("Grab Gold From Trolley 1",                TrolleyGold,              ItemGold),
+		MakeGrabFromTrolley("Grab Gold From Trolley (Diamond Casino)", TrolleyGoldDiamondCasino, ItemGold),
 
 		MakeSmashOpenJewelCabinet(),
 
