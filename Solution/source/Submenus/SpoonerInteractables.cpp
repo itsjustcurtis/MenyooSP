@@ -67,6 +67,8 @@ namespace sub::Spooner::Interactables
 	static const Hash Lever1 = GET_HASH_KEY("m23_1_prop_m31_lever_box_01a");
 	static const Hash Lever2 = GET_HASH_KEY("h4_prop_h4_lever_box_01a");
 	static const Hash Lever3 = GET_HASH_KEY("m23_2_prop_m32_lever_box_01a");
+	static const Hash Lever5AntennaOff = GET_HASH_KEY("h4_prop_h4_ante_off_01a");
+	static const Hash Lever5AntennaOn = GET_HASH_KEY("h4_prop_h4_ante_on_01a");
 
 	static const Hash DisplayCase1 = GET_HASH_KEY("h4_prop_h4_glass_disp_01a");
 	static const Hash DisplayCase2 = GET_HASH_KEY("h4_prop_h4_glass_disp_01b");
@@ -188,6 +190,16 @@ namespace sub::Spooner::Interactables
 	static const Hash LockboxKeycard = GET_HASH_KEY("vw_prop_vw_key_card_01a");
 	static const Hash LockboxMoneyBag = GET_HASH_KEY("ch_prop_ch_moneybag_01a");
 	static const Hash LockboxDrill = GET_HASH_KEY("ch_prop_vault_drill_01a");
+
+	static const Hash LaundryDryer = GET_HASH_KEY("m23_2_prop_m32_prtmachine_dryer_op");
+	static const Hash LaundryDryerMoney = GET_HASH_KEY("m23_2_prop_m32_money_dry_01a");
+
+	static const Hash CashRegister = GET_HASH_KEY("p_till_01_s");
+
+	static const Hash MilitaryRadar = GET_HASH_KEY("m23_1_prop_m31_radar_01a");
+
+	static const Hash BigCrate = GET_HASH_KEY("xm3_prop_xm3_crate_01a");
+	static const Hash BigCrateCluckinBell = GET_HASH_KEY("m23_2_prop_m32_cbcrate_01a");
 
 	// ========================================================================
 	//  2. WORN-BAG MATCHING (slot 9 = Story Mode TASK, slot 5 = Online HAND)
@@ -417,6 +429,25 @@ namespace sub::Spooner::Interactables
 			return -1;
 
 		SET_SYNCHRONIZED_SCENE_HOLD_LAST_FRAME(scene, holdLastFrame);
+		SET_SYNCHRONIZED_SCENE_RATE(scene, stage.SceneRate);
+
+		if (stage.LoopUntilInteract || stage.Looped)
+			SET_SYNCHRONIZED_SCENE_LOOPED(scene, true);
+
+		return scene;
+	}
+
+	static int CreatePrimaryScene(const InteractableInstance& inst, const InteractableStage& stage)
+	{
+		const Vector3 origin = inst.bPrimaryBaseValid ? inst.PrimaryBasePos : inst.AnchorPos;
+		const float yaw = inst.bPrimaryBaseValid ? inst.PrimaryBaseYaw : inst.AnchorRot.z;
+
+		int scene = CREATE_SYNCHRONIZED_SCENE(origin.x, origin.y, origin.z,
+			inst.AnchorRot.x, inst.AnchorRot.y, yaw, 2);
+		if (scene == -1)
+			return -1;
+
+		SET_SYNCHRONIZED_SCENE_HOLD_LAST_FRAME(scene, stage.PauseOnEnd);
 		SET_SYNCHRONIZED_SCENE_RATE(scene, stage.SceneRate);
 
 		if (stage.LoopUntilInteract || stage.Looped)
@@ -2127,9 +2158,9 @@ namespace sub::Spooner::Interactables
 
 	static const std::vector<TrolleyItem> vTrolleyItems =
 	{
-		{ ItemCash,     "Hold ~INPUT_ATTACK~ to grab cash faster.",     Vector3(), Vector3() },
-		{ ItemGold,     "Hold ~INPUT_ATTACK~ to grab gold faster.",     Vector3(), Vector3() },
-		{ ItemDiamonds, "Hold ~INPUT_ATTACK~ to grab diamonds faster.", Vector3(), Vector3() },
+		{ ItemCash,     "Hold ~INPUT_ATTACK~ to quickly grab cash.",     Vector3(), Vector3() },
+		{ ItemGold,     "Hold ~INPUT_ATTACK~ to quickly grab gold.",     Vector3(), Vector3() },
+		{ ItemDiamonds, "Hold ~INPUT_ATTACK~ to quickly grab diamonds.", Vector3(), Vector3() },
 	};
 
 	static const TrolleyItem* FindTrolleyItem(Hash model)
@@ -2340,23 +2371,26 @@ namespace sub::Spooner::Interactables
 		SetTrolleyItemVisible(inst, false);
 	}
 
-	static void OnStageTick_Trolley(InteractableInstance& inst, size_t stageIndex)
+	static void OnStageTick_GrabSpeed(InteractableInstance& inst, size_t stageIndex)
 	{
 		DISABLE_CONTROL_ACTION(0, INPUT_ATTACK, TRUE);
 		DISABLE_CONTROL_ACTION(0, INPUT_MELEE_ATTACK_LIGHT, TRUE);
 		DISABLE_CONTROL_ACTION(0, INPUT_MELEE_ATTACK_HEAVY, TRUE);
 		DISABLE_CONTROL_ACTION(0, INPUT_MELEE_ATTACK_ALTERNATE, TRUE);
 
-		if (stageIndex != LtStageGrab)
+		if (stageIndex != LtStageGrab || inst.SyncedScene == -1)
 			return;
 
-		if (inst.SyncedScene != -1)
-		{
-			const bool fast = IS_DISABLED_CONTROL_PRESSED(0, INPUT_ATTACK) != 0;
-			SET_SYNCHRONIZED_SCENE_RATE(inst.SyncedScene, fast ? TrolleyFastRate : TrolleyBaseRate);
-		}
+		const bool fast = IS_DISABLED_CONTROL_PRESSED(0, INPUT_ATTACK) != 0;
+		SET_SYNCHRONIZED_SCENE_RATE(inst.SyncedScene, fast ? TrolleyFastRate : TrolleyBaseRate);
+	}
 
-		UpdateTrolleyItem(inst);
+	static void OnStageTick_Trolley(InteractableInstance& inst, size_t stageIndex)
+	{
+		OnStageTick_GrabSpeed(inst, stageIndex);
+
+		if (stageIndex == LtStageGrab)
+			UpdateTrolleyItem(inst);
 	}
 
 	static const char* GetHint_Trolley(InteractableInstance& inst, size_t stageIndex)
@@ -2370,6 +2404,57 @@ namespace sub::Spooner::Interactables
 				return item->Hint;
 		}
 		return "Hold ~INPUT_ATTACK~ to grab faster.";
+	}
+
+//4K. Laumdry Machime
+	static const char* const LaundryDict = "anim@scripted@cbr1@ig1_washmach_grab_cash@male@";
+	enum LaundrySlot { LmSlotBag, LmSlotMoney };
+
+	static Stage MakeLaundryStage(int timeoutMs, const std::string& action)
+	{
+		Stage stage = Stage(timeoutMs)
+			.PlayerClip(action.c_str())
+			.Facial((action + "_facial").c_str())
+			.ExtraPropClip(LmSlotBag, (action + "_bag").c_str())
+			.PrimaryPropClip((action + "_dryer").c_str())
+			.ExtraPropClip(LmSlotMoney, (action + "_dryermoney").c_str());
+		return stage;
+	}
+
+	static const char* GetHint_Laundry(InteractableInstance&, size_t stageIndex)
+	{
+		return stageIndex == LtStageGrab ? "Hold ~INPUT_ATTACK~ to quickly grab cash." : nullptr;
+	}
+
+	//4L. Climb Out of Crate
+	static void OnStageTick_ClimbOutofCrate(InteractableInstance& inst, size_t stageIndex)
+	{
+		if (inst.Ent.handle.Exists() &&
+			stageIndex < inst.Def->Stages.size() &&
+			std::string(CurrentAnimDict(inst)) == "anim@scripted@cbr6@ig1_climb_out_box@male@" &&
+			inst.Def->Stages[stageIndex].CamClip.empty())
+		{
+			SET_GAMEPLAY_CAM_IGNORE_ENTITY_COLLISION_THIS_UPDATE(inst.Ent.handle.Handle());
+		}
+
+		OnStageTick_ElectricBox(inst, stageIndex);
+	}
+
+	//4M. Cash Register
+	static void OnStageStart_RobTill(InteractableInstance& inst, size_t stageIndex)
+	{
+		if (stageIndex != 0)
+			return;
+
+		inst.bPrimaryBaseValid = false;
+
+		if (CalibrateSceneOrigin(inst, "till_start_loop_till", "mp_am_hold_up") && inst.bSceneBaseValid)
+		{
+			inst.PrimaryBasePos = inst.SceneBasePos;
+			inst.PrimaryBaseYaw = inst.SceneBaseYaw;
+			inst.bPrimaryBaseValid = true;
+			inst.bSceneBaseValid = false;
+		}
 	}
 
 	// ========================================================================
@@ -2419,7 +2504,7 @@ namespace sub::Spooner::Interactables
 			.DeletePropsWhenDone()
 			.StandOffset(0.0f, 0.0f, 0.10f)
 			.InteractRange(1.0f)
-			.SlideToMark(8.0f, -1.0f)
+			.SlideToMark(8.0f, -1.20f)
 			.PrimaryPropIgnoresSceneOrigin()
 			.UnarmedDuringScene()
 			.KeepPlayerWhereTheyStand()
@@ -2563,6 +2648,25 @@ namespace sub::Spooner::Interactables
 			.AddStage(Stage(6000).PlayerClip("exit").PrimaryPropClip("exit_lever").Facial("exit_male_facial"))
 			.KeepPropsWhenDone()
 			.StandOffset(0.0f, -0.65f, standZ)
+			.InteractRange(0.50f)
+			.SlideToMark(8.0f, -1.0f)
+			.UnarmedDuringScene();
+	}
+
+	static Interactable MakeLever5()
+	{
+		return Interactable("Flip Lever 5 (Disable Antenna)", Lever5AntennaOff)
+			.AnimDict("anim@scripted@heist@ig2_hand_lever@male@antena@")
+			.AddExtraProp(ExtraProp("Antenna", Lever5AntennaOn)
+				.StartsHidden()
+				.AttachToPrimaryProp()
+				.KeepWhenDone())
+			.AddStage(Stage(6000).PlayerClip("enter").PrimaryPropClip("enter_antena"))
+			.AddEndState(EndState::Primary().Alpha(0).Collision(CollisionState::On))
+			.AddEndState(EndState::Extra(0).Alpha(255).Collision(CollisionState::Off).Visibility(VisibilityState::Shown))
+			.AddStage(Stage(6000).PlayerClip("exit").ExtraPropClip(0, "exit_antena"))
+			.KeepPropsWhenDone()
+			.StandOffset(0.0f, -0.65f, 1.0f)
 			.InteractRange(0.50f)
 			.SlideToMark(8.0f, -1.0f)
 			.UnarmedDuringScene();
@@ -3360,6 +3464,106 @@ namespace sub::Spooner::Interactables
 			.HintFor(&GetHint_Lockbox);
 	}
 
+	static Interactable MakeTakeMoneyFromLaundry()
+	{
+		return Interactable("Take Money From Laundry Machine", LaundryDryer)
+			.AnimDict(LaundryDict)
+			.AddExtraProp(ExtraProp("Duffel Bag", BagFallback).MatchWornBag().AttachToPlayer())
+			.AddExtraProp(ExtraProp("Dryer Money", LaundryDryerMoney)
+				.AttachToPrimaryProp(Vector3(0.0f, -0.2200f, 0.7000f))
+				.SpawnsAtPlacement()
+				.DeleteWhenDone())
+			.AddStage(MakeLaundryStage(6000, "enter"))
+			.AddStage(MakeLaundryStage(90000, "grab"))
+			.AddStage(MakeLaundryStage(6000, "exit"))
+			.KeepPropsWhenDone()
+			.StandOffset(0.0f, -1.20f, 1.0f)
+			.InteractRange(0.50f)
+			.SlideToMark(8.0f, -1.20f)
+			.UnarmedDuringScene()
+			.OnSpawn(&SpawnContainerPersistentProps)
+			.OnStageTick(&OnStageTick_GrabSpeed)
+			.HintFor(&GetHint_Laundry);
+	}
+
+	static Interactable MakeRobCashRegister()
+	{
+		return Interactable("Rob Cash Register", CashRegister)
+			.AnimDict("oddjobs@shop_robbery@rob_till")
+			.AddStage(Stage(6000)
+				.PlayerClip("enter")
+				.PrimaryPropClip("till_start_loop_till", "mp_am_hold_up"))
+			.AddStage(Stage(60000)
+				.PlayerClip("loop")
+				.PrimaryPropClip("till_end_loop_till", "mp_am_hold_up"))
+			.AddStage(Stage(6000).PlayerClip("exit"))
+			.KeepPropsWhenDone()
+			.StandOffset(0.0f, -0.60f, 0.0f)
+			.InteractRange(0.40f)
+			.SlideToMark(8.0f, -0.70f)
+			.PrimaryPropIgnoresSceneOrigin()
+			.SceneOrigin(0.0f, -0.60f, -0.10f)
+			.UnarmedDuringScene()
+			.OnStageStart(&OnStageStart_RobTill);
+	}
+
+	static Interactable MakeHackRadar()
+	{
+		return Interactable("Hack Radar", MilitaryRadar)
+			.AnimDict("anim@scripted@cayo_v2@ig1_hack_radar@male@")
+			.AddStage(Stage(6000).PlayerClip("enter_open").PrimaryPropClip("enter_open_radar"))
+			.AddStage(Stage(NoTimeout).PlayerClip("hack_loop").PrimaryPropClip("hack_loop_radar").LoopsUntilDone())
+			.AddStage(Stage(6000).PlayerClip("hack_exit").PrimaryPropClip("hack_exit_radar"))
+			.KeepPropsWhenDone()
+			.StandOffset(1.20f, -0.25f, 1.25f)
+			.InteractRange(0.50f)
+			.SlideToMark(8.0f, -1.0f)
+			.UnarmedDuringScene()
+			.OnStageStart(&OnStageStart_ElectricBox)
+			.OnStageTick(&OnStageTick_ElectricBox)
+			.StageEndsWhen(&StageDone_ElectricBox);
+	}
+
+	static Interactable MakeClimbOutofCrate1()
+	{
+		return Interactable("Climb Out of Crate 1", BigCrate)
+			.AnimDict("anim@scripted@cbr6@ig1_climb_out_box@male@")
+			.AddStage(Stage(1).PlayerClip("action"))
+			.AddStage(Stage(NoTimeout).PlayerClip("cower_loop", "mp_am_hold_up").LoopsUntilDone())
+			.AddStage(Stage(90000).PlayerClip("action")
+				.PrimaryPropClip("action_crate")
+				.CamAnim("action_cam")
+				.Facial("action_facial"))
+			.KeepPropsWhenDone()
+			.StandOffset(0.0f, -0.60f, 1.25f)
+			.InteractRange(0.50f)
+			.UnarmedDuringScene()
+			.OnStageStart(&OnStageStart_ElectricBox)
+			.OnStageTick(&OnStageTick_ClimbOutofCrate)
+			.StageEndsWhen(&StageDone_ElectricBox);
+	}
+
+	static Interactable MakeClimbOutofCrate2()
+	{
+		return Interactable("Climb Out of Crate 2", BigCrateCluckinBell)
+			.AnimDict("anim@scripted@cbr6@ig1_climb_out_box@male@")
+			.AddStage(Stage(1).PlayerClip("action"))
+			.AddStage(Stage(NoTimeout).PlayerClip("cower_loop", "mp_am_hold_up").LoopsUntilDone())
+			.AddStage(Stage(90000).PlayerClip("action")
+				.PrimaryPropClip("action_crate")
+				.CamAnim("action_cam")
+				.Facial("action_facial"))
+			.KeepPropsWhenDone()
+			.StandOffset(0.0f, -0.60f, 1.25f)
+			.InteractRange(0.50f)
+			.UnarmedDuringScene()
+			.OnStageStart(&OnStageStart_ElectricBox)
+			.OnStageTick(&OnStageTick_ClimbOutofCrate)
+			.StageEndsWhen(&StageDone_ElectricBox);
+	}
+
+
+
 	std::vector<InteractableDefinition> vInteractables =
 	{
 		MakeGrabStack("Grab Cash",       CashStack,      GrabCashDict, "grab_cash"),
@@ -3380,6 +3584,7 @@ namespace sub::Spooner::Interactables
 		MakeLever("Flip Lever 1", Lever1,  0.0f),
 		MakeLever("Flip Lever 2", Lever2,  0.0f),
 		MakeLever("Flip Lever 3", Lever3, -0.15f),
+		MakeLever5(),
 
 		MakePowerBox("Flip Lever 4", PowerBox),
 
@@ -3429,6 +3634,15 @@ namespace sub::Spooner::Interactables
 		MakeCrackHeistSafe2(),
 
 		MakeLockboxPattern1(),
+
+		MakeTakeMoneyFromLaundry(),
+
+		MakeRobCashRegister(),
+
+		MakeHackRadar(),
+
+		MakeClimbOutofCrate1(),
+		MakeClimbOutofCrate2(),
 	};
 
 	std::vector<InteractableInstance> vActiveInteractables;
@@ -3554,7 +3768,7 @@ namespace sub::Spooner::Interactables
 
 			primaryScene = propScene;
 			if (playerScene != -1 && inst.Def->PrimaryPropKeepsOwnOrigin)
-				primaryScene = CreateScene(inst, stage, stage.PauseOnEnd, false);
+				primaryScene = CreatePrimaryScene(inst, stage);
 
 			inst.SyncedScene = playerScene;
 

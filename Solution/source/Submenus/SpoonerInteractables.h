@@ -222,6 +222,9 @@ namespace sub::Spooner::Interactables
 		float SceneBaseYaw = 0.0f;
 		int SceneCam = 0;
 		std::string ActiveAnimDict;
+		bool bPrimaryBaseValid = false;
+		Vector3 PrimaryBasePos;
+		float PrimaryBaseYaw = 0.0f;
 	};
 
 	struct KnownBagVariant
