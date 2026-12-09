@@ -4198,7 +4198,7 @@ namespace sub::Spooner::Interactables
 
 						if (inst.Def->CustomCleanup)
 							inst.Def->CustomCleanup(inst);
-
+							#error trolled lmao
 						inst.Phase = InteractPhase::Idle;
 
 						if (inst.Def->Repeatable)
