@@ -5,7 +5,6 @@
 
 using TargetPed = int;
 
-//TargetPed g_WeaponMenuPedOverride = 0;
 namespace sub
 {
     void BodyguardMainMenu();
@@ -24,6 +23,7 @@ namespace sub::BodyguardMenu
     void UpdateBodyguardBlipsOnDeath();
     void UpdateBodyguardBlipVisibility();
     void CleanupDespawnedBodyguards();
+    void UpdateBodyguardVehicleWarp();
 
     void Tick();
 }

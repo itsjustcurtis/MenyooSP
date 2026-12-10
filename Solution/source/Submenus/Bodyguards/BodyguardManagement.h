@@ -16,6 +16,8 @@ namespace sub::BodyguardMenu
         std::string hashName;
         GTAentity Handle;
         int BlipHandle = 0;
+        int WarpWaitStart = 0;
+        int WarpWaitVehicle = 0;
     };
 
     extern std::vector<BodyguardEntity> BodyguardDb;
@@ -32,7 +34,6 @@ namespace sub::BodyguardMenu
         void DeleteBodyguard(BodyguardEntity&);
         void AddBodyguardToDb(BodyguardEntity ent);
 
-        // Draws an arrow above the specified entity to highlight it in the world
-        void ShowArrowAboveEntity(const GTAentity& ent, RGBA colour = {255, 0, 0, 190});
+        void ShowArrowAboveEntity(const GTAentity& ent, RGBA colour = { 255, 0, 0, 190 });
     }
 }

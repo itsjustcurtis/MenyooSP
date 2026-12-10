@@ -10,6 +10,8 @@
 
 #include <functional>
 #include <algorithm>
+#include <vector>
+#include <string>
 #include "../../Menu/Routine.h"
 #include "../../Misc/MeteorShower.h"
 #include "../../Scripting/GTAvehicle.h"
@@ -23,10 +25,10 @@
 #include "../../Util/FileLogger.h"
 
 #include "BodyguardManagement.h"
+#include "BodyguardSettings.h"
 #include "BodyguardSpawn.h"
 
 #include "../../Scripting/GTAblip.h"
-#include "BodyguardSettings.h"
 using namespace sub::BodyguardMenu;
 
 namespace sub::BodyguardMenu
@@ -99,50 +101,9 @@ void sub::BodyguardMenu::RefreshAllBodyguardBlips()
 
         int hp = ENTITY::GET_ENTITY_HEALTH(ped);
         if (hp <= 0)
-            ApplyBodyguardBlip(ped, 274); //Dead blip icon
+            ApplyBodyguardBlip(ped, 274);
         else
             ApplyBodyguardBlip(ped, sub::BodyguardMenu::blipIcon);
-    }
-}
-
-void sub::BodyguardMenu::CleanupDespawnedBodyguards()
-{
-    bool anyGone = false;
-
-    for (auto& bg : BodyguardDb)
-    {
-        if (bg.Handle.Exists())
-            continue;
-
-        // Ped is gone, so we can't find its blip by entity. Use the stored handle.
-        if (bg.BlipHandle != 0)
-        {
-            GTAblip blip(bg.BlipHandle);
-            if (blip.Exists())          // the game may already have removed it
-                blip.Remove();
-            bg.BlipHandle = 0;
-        }
-        anyGone = true;
-    }
-
-    if (!anyGone)
-        return;
-
-    GTAentity selectedHandle;
-    if (SelectedBodyguard)
-        selectedHandle = SelectedBodyguard->Handle;
-
-    BodyguardDb.erase(
-        std::remove_if(BodyguardDb.begin(), BodyguardDb.end(),
-            [](const BodyguardEntity& e) { return !e.Handle.Exists(); }),
-        BodyguardDb.end());
-
-    SelectedBodyguard = nullptr;
-    if (selectedHandle.GetHandle() != 0)
-    {
-        int idx = BodyguardManagement::GetBodyguardIndexInDb(selectedHandle);
-        if (idx >= 0)
-            SelectedBodyguard = &BodyguardDb[idx];
     }
 }
 
@@ -164,16 +125,6 @@ void sub::BodyguardMenu::UpdateBodyguardBlipsOnDeath()
         if (!blip || GET_BLIP_SPRITE(blip) != 274)
             ApplyBodyguardBlip(ped, 274);
     }
-}
-
-void sub::BodyguardMenu::Tick()
-{
-    if (BodyguardDb.empty())
-        return;
-
-    CleanupDespawnedBodyguards();
-    UpdateBodyguardBlipsOnDeath();
-    UpdateBodyguardBlipVisibility();
 }
 
 void sub::BodyguardMenu::UpdateBodyguardBlipVisibility()
@@ -203,6 +154,130 @@ void sub::BodyguardMenu::UpdateBodyguardBlipVisibility()
     }
 }
 
+void sub::BodyguardMenu::CleanupDespawnedBodyguards()
+{
+    bool anyGone = false;
+
+    for (auto& bg : BodyguardDb)
+    {
+        if (bg.Handle.Exists())
+            continue;
+
+        if (bg.BlipHandle != 0)
+        {
+            GTAblip blip(bg.BlipHandle);
+            if (blip.Exists())
+                blip.Remove();
+            bg.BlipHandle = 0;
+        }
+        anyGone = true;
+    }
+
+    if (!anyGone)
+        return;
+
+    GTAentity selectedHandle;
+    if (SelectedBodyguard)
+        selectedHandle = SelectedBodyguard->Handle;
+
+    BodyguardDb.erase(
+        std::remove_if(BodyguardDb.begin(), BodyguardDb.end(),
+            [](const BodyguardEntity& e) { return !e.Handle.Exists(); }),
+        BodyguardDb.end());
+
+    SelectedBodyguard = nullptr;
+    if (selectedHandle.GetHandle() != 0)
+    {
+        int idx = BodyguardManagement::GetBodyguardIndexInDb(selectedHandle);
+        if (idx >= 0)
+            SelectedBodyguard = &BodyguardDb[idx];
+    }
+}
+
+static constexpr int kNoFreeSeat = -3;
+
+static int FindFreeSeatForBodyguard(Vehicle veh, const std::vector<int>& claimed)
+{
+    const int numSeats = VEHICLE::GET_VEHICLE_MODEL_NUMBER_OF_SEATS(GTAentity(veh).Model().hash);
+
+    for (int seat = 0; seat <= numSeats - 2; ++seat)
+    {
+        if (std::find(claimed.begin(), claimed.end(), seat) != claimed.end())
+            continue;
+
+        if (VEHICLE::IS_VEHICLE_SEAT_FREE(veh, seat, true))
+            return seat;
+    }
+    return kNoFreeSeat;
+}
+
+void sub::BodyguardMenu::UpdateBodyguardVehicleWarp()
+{
+    const int delayMs = GetWarpDelayMs();
+
+    Ped playerPed = PLAYER_PED_ID();
+    Vehicle playerVeh = GET_VEHICLE_PED_IS_IN(playerPed, false);
+    const bool playerSeated = (playerVeh != 0) && PED::IS_PED_IN_VEHICLE(playerPed, playerVeh, false);
+
+    const int now = GET_GAME_TIMER();
+    std::vector<int> claimedSeats;
+    bool anyWarped = false;
+
+    for (auto& bg : BodyguardDb)
+    {
+        if (!bg.Handle.Exists())
+            continue;
+
+        Ped ped = bg.Handle.GetHandle();
+
+        const bool shouldWait = delayMs >= 0
+            && playerSeated
+            && ENTITY::GET_ENTITY_HEALTH(ped) > 0
+            && !PED::IS_PED_IN_VEHICLE(ped, playerVeh, false);
+
+        if (!shouldWait)
+        {
+            bg.WarpWaitStart = 0;
+            bg.WarpWaitVehicle = 0;
+            continue;
+        }
+
+        if (bg.WarpWaitStart == 0 || bg.WarpWaitVehicle != playerVeh)
+        {
+            bg.WarpWaitStart = now;
+            bg.WarpWaitVehicle = playerVeh;
+            continue;
+        }
+
+        if (now - bg.WarpWaitStart < delayMs)
+            continue;
+
+        const int seat = FindFreeSeatForBodyguard(playerVeh, claimedSeats);
+        if (seat == kNoFreeSeat)
+            continue;
+
+        TASK::TASK_WARP_PED_INTO_VEHICLE(ped, playerVeh, seat);
+        claimedSeats.push_back(seat);
+        bg.WarpWaitStart = 0;
+        bg.WarpWaitVehicle = 0;
+        anyWarped = true;
+    }
+
+    if (anyWarped)
+        Game::Sound::PlayFrontend("GOLF_EAGLE", "HUD_AWARDS");
+}
+
+void sub::BodyguardMenu::Tick()
+{
+    if (BodyguardDb.empty())
+        return;
+
+    CleanupDespawnedBodyguards();
+    UpdateBodyguardBlipsOnDeath();
+    UpdateBodyguardBlipVisibility();
+    UpdateBodyguardVehicleWarp();
+}
+
 namespace sub
 {
     void BodyguardMainMenu()
@@ -212,7 +287,7 @@ namespace sub
         int blipIndex = 0;
         static const std::vector<std::pair<int, std::string>> blipOptions =
         {
-            { 270, "Enemy" },
+            { BlipIcon::Enemy, "Enemy" },
             { 1,               "Standard" },
             { 280,             "Friend" },
             { 480,             "VIP" }
@@ -304,13 +379,13 @@ namespace sub
         AddTexter("Bodyguard Blip", 0, { blipOptions[blipIndex].second }, bBlipInput, bIcon_Plus, bIcon_Minus);
         AddOptionDescription("Map blip style for bodyguards.");
 
-        if (bIcon_Plus) 
+        if (bIcon_Plus)
         {
             addlog(ige::LogType::LOG_TRACE, "Bodyguard Blip Plus Pressed");
             blipIndex = (blipIndex + 1) % blipOptions.size();
             sub::BodyguardMenu::blipIcon = blipOptions[blipIndex].first;
             sub::BodyguardMenu::RefreshAllBodyguardBlips();
-			addlog(ige::LogType::LOG_DEBUG, "Bodyguard Blip Set: " + std::to_string(blipIndex));
+            addlog(ige::LogType::LOG_DEBUG, "Bodyguard Blip Set: " + std::to_string(blipIndex));
         }
         if (bIcon_Minus)
         {
@@ -321,8 +396,8 @@ namespace sub
             addlog(ige::LogType::LOG_DEBUG, "Bodyguard Blip Set: " + std::to_string(blipIndex));
         }
 
-		AddTexter("Formation", 0, { formationOptions[formationIndex].second }, bFormationInput, bForm_Plus, bForm_Minus);
-		AddOptionDescription("How bodyguards position themselves around you.");
+        AddTexter("Formation", 0, { formationOptions[formationIndex].second }, bFormationInput, bForm_Plus, bForm_Minus);
+        AddOptionDescription("How bodyguards position themselves around you.");
 
         if (bForm_Plus)
         {
@@ -342,6 +417,8 @@ namespace sub
             PED::SET_GROUP_FORMATION(playerGroup, formationOptions[formationIndex].first);
             addlog(ige::LogType::LOG_DEBUG, "Formation Set: " + std::to_string(formationIndex));
         }
+
+        sub::BodyguardMenu::AddWarpDelayOption();
 
         AddOption("Bring Bodyguards To Self", bTeleportBodyguards);
         AddOptionDescription("Teleports all bodyguards to you.");
@@ -392,5 +469,5 @@ namespace sub
 
 #include "..\..\Menu\submenu_switch.h"
 #include "..\..\Menu\submenu_enum.h"
-REGISTER_SUBMENU(BODYGUARDMAINMENU,         sub::BodyguardMainMenu)
-REGISTER_SUBMENU(BODYGUARD_SPAWN,           sub::BodyguardMenu::BodyguardSpawn)
+REGISTER_SUBMENU(BODYGUARDMAINMENU, sub::BodyguardMainMenu)
+REGISTER_SUBMENU(BODYGUARD_SPAWN, sub::BodyguardMenu::BodyguardSpawn)
