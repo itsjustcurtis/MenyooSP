@@ -9,6 +9,7 @@
 #include "../../Submenus/PedSpeech.h"
 
 #include <functional>
+#include <algorithm>
 #include "../../Menu/Routine.h"
 #include "../../Misc/MeteorShower.h"
 #include "../../Scripting/GTAvehicle.h"
@@ -25,6 +26,7 @@
 #include "BodyguardSpawn.h"
 
 #include "../../Scripting/GTAblip.h"
+#include "BodyguardSettings.h"
 using namespace sub::BodyguardMenu;
 
 namespace sub::BodyguardMenu
@@ -32,7 +34,7 @@ namespace sub::BodyguardMenu
     int armor = 200;
     int health = 200;
     bool godmode = true;
-    int blipIcon = 1;           // 1 = Standard, 280 = Friend, 480 = VIP
+    int blipIcon = 270;   // 270 = "Enemy", 1 = Standard, 280 = Friend, 480 = VIP
     int currentFormation = 0;
 }
 
@@ -42,6 +44,15 @@ void sub::BodyguardMenu::RemoveBodyguardBlip(Ped ped)
 {
     if (!ped || !ENTITY::DOES_ENTITY_EXIST(ped))
         return;
+
+    int idx = BodyguardManagement::GetBodyguardIndexInDb(GTAentity(ped));
+    if (idx >= 0 && BodyguardDb[idx].BlipHandle != 0)
+    {
+        GTAblip stored(BodyguardDb[idx].BlipHandle);
+        if (stored.Exists())
+            stored.Remove();
+        BodyguardDb[idx].BlipHandle = 0;
+    }
 
     Blip blip = GET_BLIP_FROM_ENTITY(ped);
     if (!blip)
@@ -67,6 +78,11 @@ void sub::BodyguardMenu::ApplyBodyguardBlip(Ped ped, int icon)
     SET_BLIP_SCALE(blip, 0.80f);
     SET_BLIP_COLOUR(blip, BLIP_COLOUR_BLUELIGHT);
     SET_BLIP_AS_FRIENDLY(blip, true);
+    SET_BLIP_AS_SHORT_RANGE(blip, true);
+
+    int idx = BodyguardManagement::GetBodyguardIndexInDb(GTAentity(ped));
+    if (idx >= 0)
+        BodyguardDb[idx].BlipHandle = blip;
 }
 
 void sub::BodyguardMenu::RefreshAllBodyguardBlips()
@@ -83,17 +99,57 @@ void sub::BodyguardMenu::RefreshAllBodyguardBlips()
 
         int hp = ENTITY::GET_ENTITY_HEALTH(ped);
         if (hp <= 0)
-            ApplyBodyguardBlip(ped, 274); // dead blip
+            ApplyBodyguardBlip(ped, 274); //Dead blip icon
         else
             ApplyBodyguardBlip(ped, sub::BodyguardMenu::blipIcon);
     }
 }
 
+void sub::BodyguardMenu::CleanupDespawnedBodyguards()
+{
+    bool anyGone = false;
+
+    for (auto& bg : BodyguardDb)
+    {
+        if (bg.Handle.Exists())
+            continue;
+
+        // Ped is gone, so we can't find its blip by entity. Use the stored handle.
+        if (bg.BlipHandle != 0)
+        {
+            GTAblip blip(bg.BlipHandle);
+            if (blip.Exists())          // the game may already have removed it
+                blip.Remove();
+            bg.BlipHandle = 0;
+        }
+        anyGone = true;
+    }
+
+    if (!anyGone)
+        return;
+
+    GTAentity selectedHandle;
+    if (SelectedBodyguard)
+        selectedHandle = SelectedBodyguard->Handle;
+
+    BodyguardDb.erase(
+        std::remove_if(BodyguardDb.begin(), BodyguardDb.end(),
+            [](const BodyguardEntity& e) { return !e.Handle.Exists(); }),
+        BodyguardDb.end());
+
+    SelectedBodyguard = nullptr;
+    if (selectedHandle.GetHandle() != 0)
+    {
+        int idx = BodyguardManagement::GetBodyguardIndexInDb(selectedHandle);
+        if (idx >= 0)
+            SelectedBodyguard = &BodyguardDb[idx];
+    }
+}
+
 void sub::BodyguardMenu::UpdateBodyguardBlipsOnDeath()
 {
-    for (unsigned int i = 0; i < sub::BodyguardMenu::BodyguardDb.size(); ++i)
+    for (auto& bg : BodyguardDb)
     {
-        auto& bg = sub::BodyguardMenu::BodyguardDb[i];
         if (!bg.Handle.Exists())
             continue;
 
@@ -101,33 +157,49 @@ void sub::BodyguardMenu::UpdateBodyguardBlipsOnDeath()
         if (!ped || !ENTITY::DOES_ENTITY_EXIST(ped))
             continue;
 
-        int hp = ENTITY::GET_ENTITY_HEALTH(ped);
-        if (hp <= 0)
-        {
-            Blip blip = GET_BLIP_FROM_ENTITY(ped);
-            if (!blip || GET_BLIP_SPRITE(blip) != 274)
-                ApplyBodyguardBlip(ped, 274);
-            RefreshAllBodyguardBlips();
-        }
+        if (ENTITY::GET_ENTITY_HEALTH(ped) > 0)
+            continue;
+
+        Blip blip = GET_BLIP_FROM_ENTITY(ped);
+        if (!blip || GET_BLIP_SPRITE(blip) != 274)
+            ApplyBodyguardBlip(ped, 274);
     }
-    void sub::BodyguardMenu::RefreshAllBodyguardBlips();
+}
+
+void sub::BodyguardMenu::Tick()
+{
+    if (BodyguardDb.empty())
+        return;
+
+    CleanupDespawnedBodyguards();
+    UpdateBodyguardBlipsOnDeath();
+    UpdateBodyguardBlipVisibility();
+}
+
+void sub::BodyguardMenu::UpdateBodyguardBlipVisibility()
+{
+    for (auto& bg : BodyguardDb)
     {
-        for (auto& bg : BodyguardDb)
-        {
-            if (!bg.Handle.Exists())
-                continue;
+        if (!bg.Handle.Exists())
+            continue;
 
-            Ped ped = bg.Handle.GetHandle();
-            if (!ped || !ENTITY::DOES_ENTITY_EXIST(ped))
-                continue;
+        Ped ped = bg.Handle.GetHandle();
+        if (!ped || !ENTITY::DOES_ENTITY_EXIST(ped))
+            continue;
 
-            Blip blip = GET_BLIP_FROM_ENTITY(ped);
-            if (blip)
-            {
-                SET_BLIP_SCALE(blip, 0.8f);
-                SET_BLIP_AS_SHORT_RANGE(blip, true);
-            }
-        }
+        if (ENTITY::GET_ENTITY_HEALTH(ped) <= 0)
+            continue;
+
+        Blip blip = GET_BLIP_FROM_ENTITY(ped);
+        if (!blip)
+            continue;
+
+        Vehicle veh = GET_VEHICLE_PED_IS_IN(ped, false);
+        bool inVehicle = (veh != 0) && PED::IS_PED_IN_VEHICLE(ped, veh, false);
+
+        int wantedAlpha = inVehicle ? 0 : 255;
+        if (GET_BLIP_ALPHA(blip) != wantedAlpha)
+            SET_BLIP_ALPHA(blip, wantedAlpha);
     }
 }
 
@@ -140,9 +212,10 @@ namespace sub
         int blipIndex = 0;
         static const std::vector<std::pair<int, std::string>> blipOptions =
         {
-            { 1,   "Standard" },
-            { 280, "Friend"   },
-            { 480, "VIP"      }
+            { 270, "Enemy" },
+            { 1,               "Standard" },
+            { 280,             "Friend" },
+            { 480,             "VIP" }
         };
         bool bBlipInput = false;
         bool bIcon_Plus = false, bIcon_Minus = false;

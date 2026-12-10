@@ -98,6 +98,14 @@ namespace sub::BodyguardMenu
 
 			ent.Handle.RequestControl();
 
+			if (ent.BlipHandle != 0)
+			{
+				GTAblip stored(ent.BlipHandle);
+				if (stored.Exists())
+					stored.Remove();
+				ent.BlipHandle = 0;
+			}
+
 			GTAblip blip = ent.Handle.CurrentBlip();
 			if (blip.Exists())
 				blip.Remove();

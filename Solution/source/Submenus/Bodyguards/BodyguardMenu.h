@@ -22,4 +22,8 @@ namespace sub::BodyguardMenu
     void RemoveBodyguardBlip(Ped ped);
     void RefreshAllBodyguardBlips();
     void UpdateBodyguardBlipsOnDeath();
+    void UpdateBodyguardBlipVisibility();
+    void CleanupDespawnedBodyguards();
+
+    void Tick();
 }

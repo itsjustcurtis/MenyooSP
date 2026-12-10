@@ -15,6 +15,7 @@ namespace sub::BodyguardMenu
         std::string Name;
         std::string hashName;
         GTAentity Handle;
+        int BlipHandle = 0;
     };
 
     extern std::vector<BodyguardEntity> BodyguardDb;
