@@ -221,7 +221,6 @@ void sub::BodyguardMenu::UpdateBodyguardVehicleWarp()
 
     const int now = GET_GAME_TIMER();
     std::vector<int> claimedSeats;
-    bool anyWarped = false;
 
     for (auto& bg : BodyguardDb)
     {
@@ -257,14 +256,12 @@ void sub::BodyguardMenu::UpdateBodyguardVehicleWarp()
             continue;
 
         TASK::TASK_WARP_PED_INTO_VEHICLE(ped, playerVeh, seat);
+        PLAY_SOUND_FRONTEND(-1, "GOLF_EAGLE", "HUD_AWARDS", true);
         claimedSeats.push_back(seat);
         bg.WarpWaitStart = 0;
         bg.WarpWaitVehicle = 0;
-        anyWarped = true;
     }
 
-    if (anyWarped)
-        Game::Sound::PlayFrontend("GOLF_EAGLE", "HUD_AWARDS");
 }
 
 void sub::BodyguardMenu::Tick()
@@ -403,7 +400,7 @@ namespace sub
         {
             addlog(ige::LogType::LOG_TRACE, "Formation Plus Pressed");
             formationIndex = (formationIndex + 1) % formationOptions.size();
-            sub::BodyguardMenu::currentFormation = formationOptions[formationIndex].first; // ADD THIS
+            sub::BodyguardMenu::currentFormation = formationOptions[formationIndex].first;
             int playerGroup = PLAYER::GET_PLAYER_GROUP(PLAYER::PLAYER_ID());
             PED::SET_GROUP_FORMATION(playerGroup, formationOptions[formationIndex].first);
             addlog(ige::LogType::LOG_DEBUG, "Formation Set: " + std::to_string(formationIndex));
@@ -412,7 +409,7 @@ namespace sub
         {
             addlog(ige::LogType::LOG_TRACE, "Formation Minus Pressed");
             formationIndex = (formationIndex == 0 ? (int)formationOptions.size() - 1 : formationIndex - 1);
-            sub::BodyguardMenu::currentFormation = formationOptions[formationIndex].first; // ADD THIS
+            sub::BodyguardMenu::currentFormation = formationOptions[formationIndex].first;
             int playerGroup = PLAYER::GET_PLAYER_GROUP(PLAYER::PLAYER_ID());
             PED::SET_GROUP_FORMATION(playerGroup, formationOptions[formationIndex].first);
             addlog(ige::LogType::LOG_DEBUG, "Formation Set: " + std::to_string(formationIndex));
