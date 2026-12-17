@@ -616,7 +616,7 @@ namespace sub::Spooner
 			}
 		}
 
-		SpoonerEntityWithInitHandle SpawnEntityFromXmlNode(pugi::xml_node& nodeEntity, std::unordered_set<Hash>& vModelHashes)
+		SpoonerEntityWithInitHandle SpawnEntityFromXmlNode(pugi::xml_node& nodeEntity, std::unordered_set<Hash>& vModelHashes, bool allowWaits)
 		{
 			bool isPtfxLopAdded = false;
 			BOOL bNetworkIsGameInProgress = NETWORK_IS_GAME_IN_PROGRESS();
@@ -730,7 +730,7 @@ namespace sub::Spooner
 				}
 				if (nodeMovGrpName || nodeWmovGrpName)
 				{
-					WAIT(30);
+					if (allowWaits) WAIT(30);
 					const Vector3& coord = ep.GetPosition();
 					SET_ENTITY_COORDS(ep.Handle(), coord.x, coord.y, coord.z + 0.05f, 0, 0, 0, 1);
 					FREEZE_ENTITY_POSITION(ep.Handle(), !bFrozenPos);
@@ -819,7 +819,7 @@ namespace sub::Spooner
 
 				SET_VEHICLE_MOD_KIT(ev.Handle(), 0);
 				ev.SetLivery(nodeVehicleStuff.child("Livery").text().as_int()); // Livery should be applied before paint is applied
-				// Colours
+				ev.SetLivery2(nodeVehicleStuff.child("RoofLivery").text().as_int());
 				auto nodeVehicleColours = nodeVehicleStuff.child("Colours");
 				int mod1a = nodeVehicleColours.child("Mod1_a").text().as_int();
 				int mod1b = nodeVehicleColours.child("Mod1_b").text().as_int();
@@ -1034,7 +1034,8 @@ namespace sub::Spooner
 			e.e.handle.SetMeleeProof(nodeEntity.child("IsMeleeProof").text().as_bool());
 			e.e.handle.SetOnlyDamagedByPlayer(nodeEntity.child("IsOnlyDamagedByPlayer").text().as_bool());
 
-			eModel.LoadCollision(100);
+			if (allowWaits) eModel.LoadCollision(100);
+			else eModel.LoadCollision();
 			e.e.handle.SetIsCollisionEnabled(!nodeEntity.child("IsCollisionProof").text().as_bool());
 			e.e.handle.SetVisible(nodeEntity.child("IsVisible").text().as_bool());
 
