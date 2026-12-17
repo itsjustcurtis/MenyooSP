@@ -2,6 +2,7 @@
 
 #include <string>
 #include "../../Menu/Routine.h"
+#include "BodyguardManagement.h"
 
 using TargetPed = int;
 
@@ -24,6 +25,13 @@ namespace sub::BodyguardMenu
     void UpdateBodyguardBlipVisibility();
     void CleanupDespawnedBodyguards();
     void UpdateBodyguardVehicleWarp();
+
+    void UpdateBodyguardWeapons();
+    unsigned long GetBodyguardSlotWeapon(const BodyguardEntity& bg, bool secondary);
+    void ClearBodyguardSecondaryWeapon(BodyguardEntity& bg);
+
+    BodyguardWeaponData GetBodyguardSlotData(const BodyguardEntity& bg, bool secondary);
+    void ApplyBodyguardLoadout(BodyguardEntity& bg, const BodyguardWeaponData& primary, const BodyguardWeaponData& secondary);
 
     void Tick();
 }

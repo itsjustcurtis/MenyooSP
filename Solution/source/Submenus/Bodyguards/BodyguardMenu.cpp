@@ -29,6 +29,8 @@
 #include "BodyguardSpawn.h"
 
 #include "../../Scripting/GTAblip.h"
+#include "../../Scripting/WeaponIndivs.h"
+#include "../../Scripting/enums.h"
 using namespace sub::BodyguardMenu;
 
 namespace sub::BodyguardMenu
@@ -264,6 +266,172 @@ void sub::BodyguardMenu::UpdateBodyguardVehicleWarp()
 
 }
 
+static Hash FindLiveWeapon(Ped ped)
+{
+    Hash current = 0;
+    GET_CURRENT_PED_WEAPON(ped, &current, true);
+    if (current != WEAPON_UNARMED && HAS_PED_GOT_WEAPON(ped, current, false))
+        return current;
+
+    for (auto* category : WeaponIndivs::vAllWeapons)
+    {
+        for (const auto& w : *category)
+        {
+            if (HAS_PED_GOT_WEAPON(ped, w.weaponHash, false))
+                return w.weaponHash;
+        }
+    }
+    return 0;
+}
+
+static BodyguardWeaponData CaptureBodyguardWeapon(Ped ped, Hash whash)
+{
+    BodyguardWeaponData data;
+    data.WeaponHash = whash;
+    data.Tint = GET_PED_WEAPON_TINT_INDEX(ped, whash);
+
+    const auto* info = WeaponIndivs::get_weapon(whash);
+    if (info)
+    {
+        for (const auto& comp : info->components)
+        {
+            if (HAS_PED_GOT_WEAPON_COMPONENT(ped, whash, comp.hash))
+                data.Components.push_back({ comp.hash, GET_PED_WEAPON_COMPONENT_TINT_INDEX(ped, whash, comp.hash) });
+        }
+    }
+    return data;
+}
+
+static void RestoreBodyguardWeapon(Ped ped, const BodyguardWeaponData& data)
+{
+    if (data.WeaponHash == 0)
+        return;
+
+    GIVE_WEAPON_TO_PED(ped, data.WeaponHash, 1000, true, true);
+
+    for (const auto& comp : data.Components)
+    {
+        GIVE_WEAPON_COMPONENT_TO_PED(ped, data.WeaponHash, comp.first);
+        if (comp.second > 0)
+            SET_PED_WEAPON_COMPONENT_TINT_INDEX(ped, data.WeaponHash, comp.first, comp.second);
+    }
+    SET_PED_WEAPON_TINT_INDEX(ped, data.WeaponHash, data.Tint);
+
+    int maxAmmo = 0;
+    GET_MAX_AMMO(ped, data.WeaponHash, &maxAmmo);
+    SET_PED_AMMO(ped, data.WeaponHash, maxAmmo, 0);
+    SET_AMMO_IN_CLIP(ped, data.WeaponHash, GET_MAX_AMMO_IN_CLIP(ped, data.WeaponHash, false));
+
+    SET_CURRENT_PED_WEAPON(ped, data.WeaponHash, true);
+}
+
+static void SwapBodyguardWeapon(BodyguardEntity& bg, bool toSecondary)
+{
+    Ped ped = bg.Handle.GetHandle();
+
+    BodyguardWeaponData& leaving = bg.HoldingSecondary ? bg.SecondaryWeapon : bg.PrimaryWeapon;
+    BodyguardWeaponData& arriving = toSecondary ? bg.SecondaryWeapon : bg.PrimaryWeapon;
+
+    Hash live = FindLiveWeapon(ped);
+    if (live != 0)
+        leaving = CaptureBodyguardWeapon(ped, live);
+
+    REMOVE_ALL_PED_WEAPONS(ped, true);
+    RestoreBodyguardWeapon(ped, arriving);
+
+    bg.HoldingSecondary = toSecondary;
+}
+
+static bool IsBodyguardWeaponEditMenuOpen()
+{
+    auto current = Menu::activeSubmenu;
+    return current == SUB::BODYGUARD_SECONDARYWEAPON
+        || current == SUB::BODYGUARD_WEAPONCATEGORIES
+        || current == SUB::WEAPONOPS_INDIVS_CATEGORY
+        || current == SUB::WEAPONOPS_INDIVS_ITEM
+        || current == SUB::WEAPONOPS_INDIVS_ITEM_MODS;
+}
+
+void sub::BodyguardMenu::UpdateBodyguardWeapons()
+{
+    const bool editMenuOpen = IsBodyguardWeaponEditMenuOpen();
+
+    for (auto& bg : BodyguardDb)
+    {
+        if (!bg.Handle.Exists())
+            continue;
+
+        Ped ped = bg.Handle.GetHandle();
+        if (ENTITY::GET_ENTITY_HEALTH(ped) <= 0)
+            continue;
+
+        if (bg.EditingSecondary && !editMenuOpen)
+            bg.EditingSecondary = false;
+
+        if (!bg.EditingSecondary && bg.SecondaryWeapon.WeaponHash == 0 && !bg.HoldingSecondary)
+            continue;
+
+        Vehicle veh = GET_VEHICLE_PED_IS_IN(ped, false);
+        const bool inVehicle = (veh != 0) && PED::IS_PED_IN_VEHICLE(ped, veh, false);
+
+        const bool wantSecondary = bg.EditingSecondary || inVehicle;
+        if (wantSecondary != bg.HoldingSecondary)
+            SwapBodyguardWeapon(bg, wantSecondary);
+    }
+}
+
+unsigned long sub::BodyguardMenu::GetBodyguardSlotWeapon(const BodyguardEntity& bg, bool secondary)
+{
+    if (secondary == bg.HoldingSecondary)
+        return bg.Handle.Exists() ? FindLiveWeapon(bg.Handle.GetHandle()) : 0;
+
+    return secondary ? bg.SecondaryWeapon.WeaponHash : bg.PrimaryWeapon.WeaponHash;
+}
+
+void sub::BodyguardMenu::ClearBodyguardSecondaryWeapon(BodyguardEntity& bg)
+{
+    bg.EditingSecondary = false;
+
+    if (bg.Handle.Exists() && bg.HoldingSecondary)
+        SwapBodyguardWeapon(bg, false);
+
+    bg.SecondaryWeapon = BodyguardWeaponData();
+}
+
+BodyguardWeaponData sub::BodyguardMenu::GetBodyguardSlotData(const BodyguardEntity& bg, bool secondary)
+{
+    if (secondary == bg.HoldingSecondary)
+    {
+        if (!bg.Handle.Exists())
+            return BodyguardWeaponData();
+
+        Ped ped = bg.Handle.GetHandle();
+        Hash live = FindLiveWeapon(ped);
+        return live != 0 ? CaptureBodyguardWeapon(ped, live) : BodyguardWeaponData();
+    }
+
+    return secondary ? bg.SecondaryWeapon : bg.PrimaryWeapon;
+}
+
+void sub::BodyguardMenu::ApplyBodyguardLoadout(BodyguardEntity& bg, const BodyguardWeaponData& primary, const BodyguardWeaponData& secondary)
+{
+    if (!bg.Handle.Exists())
+        return;
+
+    bg.EditingSecondary = false;
+    bg.PrimaryWeapon = primary;
+    bg.SecondaryWeapon = secondary;
+
+    Ped ped = bg.Handle.GetHandle();
+    Vehicle veh = GET_VEHICLE_PED_IS_IN(ped, false);
+    const bool inVehicle = (veh != 0) && PED::IS_PED_IN_VEHICLE(ped, veh, false);
+    const bool holdSecondary = inVehicle && secondary.WeaponHash != 0;
+
+    REMOVE_ALL_PED_WEAPONS(ped, true);
+    RestoreBodyguardWeapon(ped, holdSecondary ? secondary : primary);
+    bg.HoldingSecondary = holdSecondary;
+}
+
 void sub::BodyguardMenu::Tick()
 {
     if (BodyguardDb.empty())
@@ -273,6 +441,7 @@ void sub::BodyguardMenu::Tick()
     UpdateBodyguardBlipsOnDeath();
     UpdateBodyguardBlipVisibility();
     UpdateBodyguardVehicleWarp();
+    UpdateBodyguardWeapons();
 }
 
 namespace sub
@@ -284,7 +453,7 @@ namespace sub
         int blipIndex = 0;
         static const std::vector<std::pair<int, std::string>> blipOptions =
         {
-            { BlipIcon::Enemy, "Enemy" },
+            { 270, "Enemy" },
             { 1,               "Standard" },
             { 280,             "Friend" },
             { 480,             "VIP" }
