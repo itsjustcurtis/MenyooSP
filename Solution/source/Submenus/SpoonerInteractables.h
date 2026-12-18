@@ -31,6 +31,18 @@ namespace sub::Spooner::Interactables
 	// ========================================================================
 	//  2. DATA
 	// ========================================================================
+	struct MiniGameState
+	{
+		int Step = 0;
+		int Score = 0;   
+		float Value = 0.0f;
+		DWORD LastTick = 0;
+		DWORD HoldStart = 0;
+		DWORD EnterTime = 0;
+		int Flags = 0;
+		size_t NextStage = 0;
+	};
+
 	struct InteractableInstance;
 
 	static int ResolveAttachBoneIndex(GTAped& ped, AttachBone bone, int defaultBone)
@@ -68,6 +80,7 @@ namespace sub::Spooner::Interactables
 		std::vector<Hash> PropModelVariants;
 		int PrimaryAttachBone = 0;
 		bool Dynamic = false;
+		bool ForceRoomToPlayer = false;
 	};
 
 	struct PropEndState
@@ -106,6 +119,8 @@ namespace sub::Spooner::Interactables
 		PlayAnimSettings PlayAnim;
 		bool PauseOnEnd = true;
 		std::vector<int> DetachExtraProps;
+		bool Looped = false;
+		std::string CamClip;
 	};
 
 	using SpawnPersistentPropsFn = void(*)(InteractableInstance&);
@@ -115,6 +130,8 @@ namespace sub::Spooner::Interactables
 	using OnStageTickFn = void(*)(InteractableInstance&, size_t stageIndex);
 	using ResolveParticipantsFn = void(*)(InteractableInstance&, size_t stageIndex, std::vector<SceneParticipant>& participants);
 	using OnIdleTickFn = void(*)(InteractableInstance&);
+	using StageDoneFn = bool(*)(InteractableInstance&, size_t stageIndex);
+	using GetHintFn = const char* (*)(InteractableInstance&, size_t stageIndex);
 
 	struct InteractableDefinition
 	{
@@ -154,6 +171,8 @@ namespace sub::Spooner::Interactables
 		bool UnarmedDuringScene = false;
 		bool PrimaryPropKeepsOwnOrigin = false;
 		Hash SceneWeapon = 0;
+		StageDoneFn StageDone = nullptr;
+		GetHintFn GetHint = nullptr;
 	};
 
 	struct ExtraPropRuntime
@@ -196,6 +215,16 @@ namespace sub::Spooner::Interactables
 
 		std::vector<std::string> ExtraAnimDicts;
 		int VariantIndex = -1;
+
+		MiniGameState Mini;
+		bool bSceneBaseValid = false;
+		Vector3 SceneBasePos;
+		float SceneBaseYaw = 0.0f;
+		int SceneCam = 0;
+		std::string ActiveAnimDict;
+		bool bPrimaryBaseValid = false;
+		Vector3 PrimaryBasePos;
+		float PrimaryBaseYaw = 0.0f;
 	};
 
 	struct KnownBagVariant
@@ -265,6 +294,7 @@ namespace sub::Spooner::Interactables
 		}
 		Stage& PlayerWeaponClip(const char* clip, const char* dict = nullptr) { s.Participants.push_back({ AnimTarget::PlayerWeapon, clip, 0, dict ? dict : "" }); return *this; }
 		Stage& Facial(const char* clip) { s.FacialClip = clip; return *this; }
+		Stage& CamAnim(const char* clip) { s.CamClip = clip; return *this; }
 		Stage& SceneRate(float rate) { s.SceneRate = rate; return *this; }
 		Stage& Blend(float blendIn, float blendOut) { s.BlendIn = blendIn; s.BlendOut = blendOut; return *this; }
 		Stage& LoopsUntilInteract() { s.LoopUntilInteract = true; return *this; }
@@ -282,6 +312,7 @@ namespace sub::Spooner::Interactables
 			s.DetachExtraProps.push_back(extraPropIndex);
 			return *this;
 		}
+		Stage& LoopsUntilDone() { s.Looped = true; return *this; }
 
 		InteractableStage Build() const { return s; }
 	private:
@@ -366,6 +397,9 @@ namespace sub::Spooner::Interactables
 		Interactable& PrimaryPropIgnoresSceneOrigin() { d.PrimaryPropKeepsOwnOrigin = true; return *this; }
 
 		Interactable& EquipDuringScene(Hash weapon) { d.SceneWeapon = weapon; return *this; }
+
+		Interactable& StageEndsWhen(StageDoneFn fn) { d.StageDone = fn; return *this; }
+		Interactable& HintFor(GetHintFn fn) { d.GetHint = fn; return *this; }
 
 		InteractableDefinition Build() const { return d; }
 		operator InteractableDefinition() const { return d; }
