@@ -1213,6 +1213,9 @@ namespace sub
 			{
 				if (DOES_ENTITY_EXIST(ped))
 				{
+					if (isBodyguardContext && !HAS_PED_GOT_WEAPON(ped, whash, false))
+						REMOVE_ALL_PED_WEAPONS(ped, true);
+
 					if (!HAS_PED_GOT_WEAPON(ped, whash, false))
 					{
 						GIVE_DELAYED_WEAPON_TO_PED(ped, whash, 1000, 0);
@@ -1296,7 +1299,22 @@ namespace sub
 
 			AddTitle("Attachments & Tints");
 
-			WEAPON::GIVE_WEAPON_TO_PED(ped, whash, 9999, false, true);
+			const bool isBodyguardContext =
+				(g_WeaponTargetType == WeaponTargetType::TargetPed) &&
+				(g_WeaponTargetPed == ped);
+
+			if (isBodyguardContext)
+			{
+				if (!HAS_PED_GOT_WEAPON(ped, whash, false))
+				{
+					REMOVE_ALL_PED_WEAPONS(ped, true);
+					WEAPON::GIVE_WEAPON_TO_PED(ped, whash, 9999, false, true);
+				}
+			}
+			else
+			{
+				WEAPON::GIVE_WEAPON_TO_PED(ped, whash, 9999, false, true);
+			}
 			WEAPON::SET_CURRENT_PED_WEAPON(ped, whash, true);
 
 			for (auto& comp : *selWeaponComponents)

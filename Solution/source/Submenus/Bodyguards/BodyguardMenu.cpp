@@ -9,6 +9,9 @@
 #include "../../Submenus/PedSpeech.h"
 
 #include <functional>
+#include <algorithm>
+#include <vector>
+#include <string>
 #include "../../Menu/Routine.h"
 #include "../../Misc/MeteorShower.h"
 #include "../../Scripting/GTAvehicle.h"
@@ -22,9 +25,12 @@
 #include "../../Util/FileLogger.h"
 
 #include "BodyguardManagement.h"
+#include "BodyguardSettings.h"
 #include "BodyguardSpawn.h"
 
 #include "../../Scripting/GTAblip.h"
+#include "../../Scripting/WeaponIndivs.h"
+#include "../../Scripting/enums.h"
 using namespace sub::BodyguardMenu;
 
 namespace sub::BodyguardMenu
@@ -32,7 +38,7 @@ namespace sub::BodyguardMenu
     int armor = 200;
     int health = 200;
     bool godmode = true;
-    int blipIcon = 1;           // 1 = Standard, 280 = Friend, 480 = VIP
+    int blipIcon = 270;   // 270 = "Enemy", 1 = Standard, 280 = Friend, 480 = VIP
     int currentFormation = 0;
 }
 
@@ -42,6 +48,15 @@ void sub::BodyguardMenu::RemoveBodyguardBlip(Ped ped)
 {
     if (!ped || !ENTITY::DOES_ENTITY_EXIST(ped))
         return;
+
+    int idx = BodyguardManagement::GetBodyguardIndexInDb(GTAentity(ped));
+    if (idx >= 0 && BodyguardDb[idx].BlipHandle != 0)
+    {
+        GTAblip stored(BodyguardDb[idx].BlipHandle);
+        if (stored.Exists())
+            stored.Remove();
+        BodyguardDb[idx].BlipHandle = 0;
+    }
 
     Blip blip = GET_BLIP_FROM_ENTITY(ped);
     if (!blip)
@@ -67,6 +82,11 @@ void sub::BodyguardMenu::ApplyBodyguardBlip(Ped ped, int icon)
     SET_BLIP_SCALE(blip, 0.80f);
     SET_BLIP_COLOUR(blip, BLIP_COLOUR_BLUELIGHT);
     SET_BLIP_AS_FRIENDLY(blip, true);
+    SET_BLIP_AS_SHORT_RANGE(blip, true);
+
+    int idx = BodyguardManagement::GetBodyguardIndexInDb(GTAentity(ped));
+    if (idx >= 0)
+        BodyguardDb[idx].BlipHandle = blip;
 }
 
 void sub::BodyguardMenu::RefreshAllBodyguardBlips()
@@ -83,7 +103,7 @@ void sub::BodyguardMenu::RefreshAllBodyguardBlips()
 
         int hp = ENTITY::GET_ENTITY_HEALTH(ped);
         if (hp <= 0)
-            ApplyBodyguardBlip(ped, 274); // dead blip
+            ApplyBodyguardBlip(ped, 274);
         else
             ApplyBodyguardBlip(ped, sub::BodyguardMenu::blipIcon);
     }
@@ -91,9 +111,8 @@ void sub::BodyguardMenu::RefreshAllBodyguardBlips()
 
 void sub::BodyguardMenu::UpdateBodyguardBlipsOnDeath()
 {
-    for (unsigned int i = 0; i < sub::BodyguardMenu::BodyguardDb.size(); ++i)
+    for (auto& bg : BodyguardDb)
     {
-        auto& bg = sub::BodyguardMenu::BodyguardDb[i];
         if (!bg.Handle.Exists())
             continue;
 
@@ -101,34 +120,328 @@ void sub::BodyguardMenu::UpdateBodyguardBlipsOnDeath()
         if (!ped || !ENTITY::DOES_ENTITY_EXIST(ped))
             continue;
 
-        int hp = ENTITY::GET_ENTITY_HEALTH(ped);
-        if (hp <= 0)
-        {
-            Blip blip = GET_BLIP_FROM_ENTITY(ped);
-            if (!blip || GET_BLIP_SPRITE(blip) != 274)
-                ApplyBodyguardBlip(ped, 274);
-            RefreshAllBodyguardBlips();
-        }
+        if (ENTITY::GET_ENTITY_HEALTH(ped) > 0)
+            continue;
+
+        Blip blip = GET_BLIP_FROM_ENTITY(ped);
+        if (!blip || GET_BLIP_SPRITE(blip) != 274)
+            ApplyBodyguardBlip(ped, 274);
     }
-    void sub::BodyguardMenu::RefreshAllBodyguardBlips();
+}
+
+void sub::BodyguardMenu::UpdateBodyguardBlipVisibility()
+{
+    for (auto& bg : BodyguardDb)
     {
-        for (auto& bg : BodyguardDb)
+        if (!bg.Handle.Exists())
+            continue;
+
+        Ped ped = bg.Handle.GetHandle();
+        if (!ped || !ENTITY::DOES_ENTITY_EXIST(ped))
+            continue;
+
+        if (ENTITY::GET_ENTITY_HEALTH(ped) <= 0)
+            continue;
+
+        Blip blip = GET_BLIP_FROM_ENTITY(ped);
+        if (!blip)
+            continue;
+
+        Vehicle veh = GET_VEHICLE_PED_IS_IN(ped, false);
+        bool inVehicle = (veh != 0) && PED::IS_PED_IN_VEHICLE(ped, veh, false);
+
+        int wantedAlpha = inVehicle ? 0 : 255;
+        if (GET_BLIP_ALPHA(blip) != wantedAlpha)
+            SET_BLIP_ALPHA(blip, wantedAlpha);
+    }
+}
+
+void sub::BodyguardMenu::CleanupDespawnedBodyguards()
+{
+    bool anyGone = false;
+
+    for (auto& bg : BodyguardDb)
+    {
+        if (bg.Handle.Exists())
+            continue;
+
+        if (bg.BlipHandle != 0)
         {
-            if (!bg.Handle.Exists())
-                continue;
+            GTAblip blip(bg.BlipHandle);
+            if (blip.Exists())
+                blip.Remove();
+            bg.BlipHandle = 0;
+        }
+        anyGone = true;
+    }
 
-            Ped ped = bg.Handle.GetHandle();
-            if (!ped || !ENTITY::DOES_ENTITY_EXIST(ped))
-                continue;
+    if (!anyGone)
+        return;
 
-            Blip blip = GET_BLIP_FROM_ENTITY(ped);
-            if (blip)
-            {
-                SET_BLIP_SCALE(blip, 0.8f);
-                SET_BLIP_AS_SHORT_RANGE(blip, true);
-            }
+    GTAentity selectedHandle;
+    if (SelectedBodyguard)
+        selectedHandle = SelectedBodyguard->Handle;
+
+    BodyguardDb.erase(
+        std::remove_if(BodyguardDb.begin(), BodyguardDb.end(),
+            [](const BodyguardEntity& e) { return !e.Handle.Exists(); }),
+        BodyguardDb.end());
+
+    SelectedBodyguard = nullptr;
+    if (selectedHandle.GetHandle() != 0)
+    {
+        int idx = BodyguardManagement::GetBodyguardIndexInDb(selectedHandle);
+        if (idx >= 0)
+            SelectedBodyguard = &BodyguardDb[idx];
+    }
+}
+
+static constexpr int kNoFreeSeat = -3;
+
+static int FindFreeSeatForBodyguard(Vehicle veh, const std::vector<int>& claimed)
+{
+    const int numSeats = VEHICLE::GET_VEHICLE_MODEL_NUMBER_OF_SEATS(GTAentity(veh).Model().hash);
+
+    for (int seat = 0; seat <= numSeats - 2; ++seat)
+    {
+        if (std::find(claimed.begin(), claimed.end(), seat) != claimed.end())
+            continue;
+
+        if (VEHICLE::IS_VEHICLE_SEAT_FREE(veh, seat, true))
+            return seat;
+    }
+    return kNoFreeSeat;
+}
+
+void sub::BodyguardMenu::UpdateBodyguardVehicleWarp()
+{
+    const int delayMs = GetWarpDelayMs();
+
+    Ped playerPed = PLAYER_PED_ID();
+    Vehicle playerVeh = GET_VEHICLE_PED_IS_IN(playerPed, false);
+    const bool playerSeated = (playerVeh != 0) && PED::IS_PED_IN_VEHICLE(playerPed, playerVeh, false);
+
+    const int now = GET_GAME_TIMER();
+    std::vector<int> claimedSeats;
+
+    for (auto& bg : BodyguardDb)
+    {
+        if (!bg.Handle.Exists())
+            continue;
+
+        Ped ped = bg.Handle.GetHandle();
+
+        const bool shouldWait = delayMs >= 0
+            && playerSeated
+            && ENTITY::GET_ENTITY_HEALTH(ped) > 0
+            && !PED::IS_PED_IN_VEHICLE(ped, playerVeh, false);
+
+        if (!shouldWait)
+        {
+            bg.WarpWaitStart = 0;
+            bg.WarpWaitVehicle = 0;
+            continue;
+        }
+
+        if (bg.WarpWaitStart == 0 || bg.WarpWaitVehicle != playerVeh)
+        {
+            bg.WarpWaitStart = now;
+            bg.WarpWaitVehicle = playerVeh;
+            continue;
+        }
+
+        if (now - bg.WarpWaitStart < delayMs)
+            continue;
+
+        const int seat = FindFreeSeatForBodyguard(playerVeh, claimedSeats);
+        if (seat == kNoFreeSeat)
+            continue;
+
+        TASK::TASK_WARP_PED_INTO_VEHICLE(ped, playerVeh, seat);
+        PLAY_SOUND_FRONTEND(-1, "GOLF_EAGLE", "HUD_AWARDS", true);
+        claimedSeats.push_back(seat);
+        bg.WarpWaitStart = 0;
+        bg.WarpWaitVehicle = 0;
+    }
+
+}
+
+static Hash FindLiveWeapon(Ped ped)
+{
+    Hash current = 0;
+    GET_CURRENT_PED_WEAPON(ped, &current, true);
+    if (current != WEAPON_UNARMED && HAS_PED_GOT_WEAPON(ped, current, false))
+        return current;
+
+    for (auto* category : WeaponIndivs::vAllWeapons)
+    {
+        for (const auto& w : *category)
+        {
+            if (HAS_PED_GOT_WEAPON(ped, w.weaponHash, false))
+                return w.weaponHash;
         }
     }
+    return 0;
+}
+
+static BodyguardWeaponData CaptureBodyguardWeapon(Ped ped, Hash whash)
+{
+    BodyguardWeaponData data;
+    data.WeaponHash = whash;
+    data.Tint = GET_PED_WEAPON_TINT_INDEX(ped, whash);
+
+    const auto* info = WeaponIndivs::get_weapon(whash);
+    if (info)
+    {
+        for (const auto& comp : info->components)
+        {
+            if (HAS_PED_GOT_WEAPON_COMPONENT(ped, whash, comp.hash))
+                data.Components.push_back({ comp.hash, GET_PED_WEAPON_COMPONENT_TINT_INDEX(ped, whash, comp.hash) });
+        }
+    }
+    return data;
+}
+
+static void RestoreBodyguardWeapon(Ped ped, const BodyguardWeaponData& data)
+{
+    if (data.WeaponHash == 0)
+        return;
+
+    GIVE_WEAPON_TO_PED(ped, data.WeaponHash, 1000, true, true);
+
+    for (const auto& comp : data.Components)
+    {
+        GIVE_WEAPON_COMPONENT_TO_PED(ped, data.WeaponHash, comp.first);
+        if (comp.second > 0)
+            SET_PED_WEAPON_COMPONENT_TINT_INDEX(ped, data.WeaponHash, comp.first, comp.second);
+    }
+    SET_PED_WEAPON_TINT_INDEX(ped, data.WeaponHash, data.Tint);
+
+    int maxAmmo = 0;
+    GET_MAX_AMMO(ped, data.WeaponHash, &maxAmmo);
+    SET_PED_AMMO(ped, data.WeaponHash, maxAmmo, 0);
+    SET_AMMO_IN_CLIP(ped, data.WeaponHash, GET_MAX_AMMO_IN_CLIP(ped, data.WeaponHash, false));
+
+    SET_CURRENT_PED_WEAPON(ped, data.WeaponHash, true);
+}
+
+static void SwapBodyguardWeapon(BodyguardEntity& bg, bool toSecondary)
+{
+    Ped ped = bg.Handle.GetHandle();
+
+    BodyguardWeaponData& leaving = bg.HoldingSecondary ? bg.SecondaryWeapon : bg.PrimaryWeapon;
+    BodyguardWeaponData& arriving = toSecondary ? bg.SecondaryWeapon : bg.PrimaryWeapon;
+
+    Hash live = FindLiveWeapon(ped);
+    if (live != 0)
+        leaving = CaptureBodyguardWeapon(ped, live);
+
+    REMOVE_ALL_PED_WEAPONS(ped, true);
+    RestoreBodyguardWeapon(ped, arriving);
+
+    bg.HoldingSecondary = toSecondary;
+}
+
+static bool IsBodyguardWeaponEditMenuOpen()
+{
+    auto current = Menu::activeSubmenu;
+    return current == SUB::BODYGUARD_SECONDARYWEAPON
+        || current == SUB::BODYGUARD_WEAPONCATEGORIES
+        || current == SUB::WEAPONOPS_INDIVS_CATEGORY
+        || current == SUB::WEAPONOPS_INDIVS_ITEM
+        || current == SUB::WEAPONOPS_INDIVS_ITEM_MODS;
+}
+
+void sub::BodyguardMenu::UpdateBodyguardWeapons()
+{
+    const bool editMenuOpen = IsBodyguardWeaponEditMenuOpen();
+
+    for (auto& bg : BodyguardDb)
+    {
+        if (!bg.Handle.Exists())
+            continue;
+
+        Ped ped = bg.Handle.GetHandle();
+        if (ENTITY::GET_ENTITY_HEALTH(ped) <= 0)
+            continue;
+
+        if (bg.EditingSecondary && !editMenuOpen)
+            bg.EditingSecondary = false;
+
+        if (!bg.EditingSecondary && bg.SecondaryWeapon.WeaponHash == 0 && !bg.HoldingSecondary)
+            continue;
+
+        Vehicle veh = GET_VEHICLE_PED_IS_IN(ped, false);
+        const bool inVehicle = (veh != 0) && PED::IS_PED_IN_VEHICLE(ped, veh, false);
+
+        const bool wantSecondary = bg.EditingSecondary || inVehicle;
+        if (wantSecondary != bg.HoldingSecondary)
+            SwapBodyguardWeapon(bg, wantSecondary);
+    }
+}
+
+unsigned long sub::BodyguardMenu::GetBodyguardSlotWeapon(const BodyguardEntity& bg, bool secondary)
+{
+    if (secondary == bg.HoldingSecondary)
+        return bg.Handle.Exists() ? FindLiveWeapon(bg.Handle.GetHandle()) : 0;
+
+    return secondary ? bg.SecondaryWeapon.WeaponHash : bg.PrimaryWeapon.WeaponHash;
+}
+
+void sub::BodyguardMenu::ClearBodyguardSecondaryWeapon(BodyguardEntity& bg)
+{
+    bg.EditingSecondary = false;
+
+    if (bg.Handle.Exists() && bg.HoldingSecondary)
+        SwapBodyguardWeapon(bg, false);
+
+    bg.SecondaryWeapon = BodyguardWeaponData();
+}
+
+BodyguardWeaponData sub::BodyguardMenu::GetBodyguardSlotData(const BodyguardEntity& bg, bool secondary)
+{
+    if (secondary == bg.HoldingSecondary)
+    {
+        if (!bg.Handle.Exists())
+            return BodyguardWeaponData();
+
+        Ped ped = bg.Handle.GetHandle();
+        Hash live = FindLiveWeapon(ped);
+        return live != 0 ? CaptureBodyguardWeapon(ped, live) : BodyguardWeaponData();
+    }
+
+    return secondary ? bg.SecondaryWeapon : bg.PrimaryWeapon;
+}
+
+void sub::BodyguardMenu::ApplyBodyguardLoadout(BodyguardEntity& bg, const BodyguardWeaponData& primary, const BodyguardWeaponData& secondary)
+{
+    if (!bg.Handle.Exists())
+        return;
+
+    bg.EditingSecondary = false;
+    bg.PrimaryWeapon = primary;
+    bg.SecondaryWeapon = secondary;
+
+    Ped ped = bg.Handle.GetHandle();
+    Vehicle veh = GET_VEHICLE_PED_IS_IN(ped, false);
+    const bool inVehicle = (veh != 0) && PED::IS_PED_IN_VEHICLE(ped, veh, false);
+    const bool holdSecondary = inVehicle && secondary.WeaponHash != 0;
+
+    REMOVE_ALL_PED_WEAPONS(ped, true);
+    RestoreBodyguardWeapon(ped, holdSecondary ? secondary : primary);
+    bg.HoldingSecondary = holdSecondary;
+}
+
+void sub::BodyguardMenu::Tick()
+{
+    if (BodyguardDb.empty())
+        return;
+
+    CleanupDespawnedBodyguards();
+    UpdateBodyguardBlipsOnDeath();
+    UpdateBodyguardBlipVisibility();
+    UpdateBodyguardVehicleWarp();
+    UpdateBodyguardWeapons();
 }
 
 namespace sub
@@ -140,9 +453,10 @@ namespace sub
         int blipIndex = 0;
         static const std::vector<std::pair<int, std::string>> blipOptions =
         {
-            { 1,   "Standard" },
-            { 280, "Friend"   },
-            { 480, "VIP"      }
+            { 270, "Enemy" },
+            { 1,               "Standard" },
+            { 280,             "Friend" },
+            { 480,             "VIP" }
         };
         bool bBlipInput = false;
         bool bIcon_Plus = false, bIcon_Minus = false;
@@ -231,13 +545,13 @@ namespace sub
         AddTexter("Bodyguard Blip", 0, { blipOptions[blipIndex].second }, bBlipInput, bIcon_Plus, bIcon_Minus);
         AddOptionDescription("Map blip style for bodyguards.");
 
-        if (bIcon_Plus) 
+        if (bIcon_Plus)
         {
             addlog(ige::LogType::LOG_TRACE, "Bodyguard Blip Plus Pressed");
             blipIndex = (blipIndex + 1) % blipOptions.size();
             sub::BodyguardMenu::blipIcon = blipOptions[blipIndex].first;
             sub::BodyguardMenu::RefreshAllBodyguardBlips();
-			addlog(ige::LogType::LOG_DEBUG, "Bodyguard Blip Set: " + std::to_string(blipIndex));
+            addlog(ige::LogType::LOG_DEBUG, "Bodyguard Blip Set: " + std::to_string(blipIndex));
         }
         if (bIcon_Minus)
         {
@@ -248,14 +562,14 @@ namespace sub
             addlog(ige::LogType::LOG_DEBUG, "Bodyguard Blip Set: " + std::to_string(blipIndex));
         }
 
-		AddTexter("Formation", 0, { formationOptions[formationIndex].second }, bFormationInput, bForm_Plus, bForm_Minus);
-		AddOptionDescription("How bodyguards position themselves around you.");
+        AddTexter("Formation", 0, { formationOptions[formationIndex].second }, bFormationInput, bForm_Plus, bForm_Minus);
+        AddOptionDescription("How bodyguards position themselves around you.");
 
         if (bForm_Plus)
         {
             addlog(ige::LogType::LOG_TRACE, "Formation Plus Pressed");
             formationIndex = (formationIndex + 1) % formationOptions.size();
-            sub::BodyguardMenu::currentFormation = formationOptions[formationIndex].first; // ADD THIS
+            sub::BodyguardMenu::currentFormation = formationOptions[formationIndex].first;
             int playerGroup = PLAYER::GET_PLAYER_GROUP(PLAYER::PLAYER_ID());
             PED::SET_GROUP_FORMATION(playerGroup, formationOptions[formationIndex].first);
             addlog(ige::LogType::LOG_DEBUG, "Formation Set: " + std::to_string(formationIndex));
@@ -264,11 +578,13 @@ namespace sub
         {
             addlog(ige::LogType::LOG_TRACE, "Formation Minus Pressed");
             formationIndex = (formationIndex == 0 ? (int)formationOptions.size() - 1 : formationIndex - 1);
-            sub::BodyguardMenu::currentFormation = formationOptions[formationIndex].first; // ADD THIS
+            sub::BodyguardMenu::currentFormation = formationOptions[formationIndex].first;
             int playerGroup = PLAYER::GET_PLAYER_GROUP(PLAYER::PLAYER_ID());
             PED::SET_GROUP_FORMATION(playerGroup, formationOptions[formationIndex].first);
             addlog(ige::LogType::LOG_DEBUG, "Formation Set: " + std::to_string(formationIndex));
         }
+
+        sub::BodyguardMenu::AddWarpDelayOption();
 
         AddOption("Bring Bodyguards To Self", bTeleportBodyguards);
         AddOptionDescription("Teleports all bodyguards to you.");
@@ -319,5 +635,5 @@ namespace sub
 
 #include "..\..\Menu\submenu_switch.h"
 #include "..\..\Menu\submenu_enum.h"
-REGISTER_SUBMENU(BODYGUARDMAINMENU,         sub::BodyguardMainMenu)
-REGISTER_SUBMENU(BODYGUARD_SPAWN,           sub::BodyguardMenu::BodyguardSpawn)
+REGISTER_SUBMENU(BODYGUARDMAINMENU, sub::BodyguardMainMenu)
+REGISTER_SUBMENU(BODYGUARD_SPAWN, sub::BodyguardMenu::BodyguardSpawn)

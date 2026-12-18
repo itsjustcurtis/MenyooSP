@@ -2,12 +2,20 @@
 
 #include <vector>
 #include <string>
+#include <utility>
 
 #include "..\..\Scripting/GTAentity.h"
 #include "..\..\Natives/types.h"
 
 namespace sub::BodyguardMenu
 {
+    struct BodyguardWeaponData
+    {
+        unsigned long WeaponHash = 0;
+        int Tint = 0;
+        std::vector<std::pair<unsigned long, int>> Components;
+    };
+
     class BodyguardEntity
     {
     public:
@@ -15,6 +23,14 @@ namespace sub::BodyguardMenu
         std::string Name;
         std::string hashName;
         GTAentity Handle;
+        int BlipHandle = 0;
+        int WarpWaitStart = 0;
+        int WarpWaitVehicle = 0;
+
+        BodyguardWeaponData PrimaryWeapon;
+        BodyguardWeaponData SecondaryWeapon;
+        bool HoldingSecondary = false;
+        bool EditingSecondary = false;
     };
 
     extern std::vector<BodyguardEntity> BodyguardDb;
@@ -31,7 +47,6 @@ namespace sub::BodyguardMenu
         void DeleteBodyguard(BodyguardEntity&);
         void AddBodyguardToDb(BodyguardEntity ent);
 
-        // Draws an arrow above the specified entity to highlight it in the world
-        void ShowArrowAboveEntity(const GTAentity& ent, RGBA colour = {255, 0, 0, 190});
+        void ShowArrowAboveEntity(const GTAentity& ent, RGBA colour = { 255, 0, 0, 190 });
     }
 }

@@ -73,7 +73,8 @@ std::string ffPathArray[] =
 		"\\menyooStuff\\Graphics",
 		"\\menyooStuff\\Graphics\\Speedo",
 		"\\menyooStuff\\WeaponsLoadout",
-		"\\menyooStuff\\Language"
+		"\\menyooStuff\\Language",
+		"\\menyooStuff\\BodyguardLoadout"
 };
 
 std::wstring GetPathffW(Pathff type, bool lastSlash)
