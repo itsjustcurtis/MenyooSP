@@ -341,19 +341,19 @@ namespace sub
 
 		addlog(ige::LogType::LOG_TRACE, "Starting PopulateAllPaintIDs");
 		//spawn dummy vehicle
-		Vector3 coords = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(PLAYER::PLAYER_PED_ID(), 0.0, 0.0, -100.0);
+		Vector3 coords = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(PLAYER::PLAYER_PED_ID(), 0.0, 0.0, -10.0);
 		float heading = ENTITY::GET_ENTITY_HEADING(PLAYER::PLAYER_PED_ID());
 		addlog(ige::LogType::LOG_TRACE, "Creating dummy vehicle for paint ID population");
 		Vehicle veh = CREATE_VEHICLE(model.hash, coords.x, coords.y, coords.z, heading, 1, 0, 0);
 		VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(veh, 5.0f);
 		int painttype, colour, pearl, second;
-		addlog(ige::LogType::LOG_TRACE, "Dummy vehicle created, starting paint ID population");
+		addlog(ige::LogType::LOG_DEBUG, "Dummy vehicle created, starting paint ID population");
 		//Loop paint types (normal, metallic, matte etc...)
 		for (painttype = 0; painttype < 7; painttype++)
 		{
 			int numcols = GET_NUM_MOD_COLORS(painttype, 0);
 			const char* colourname;
-			addlog(ige::LogType::LOG_TRACE, "Populating paint type " + std::to_string(painttype) + " with " + std::to_string(numcols) + " colours");
+			addlog(ige::LogType::LOG_DEBUG, "Populating paint type " + std::to_string(painttype) + " with " + std::to_string(numcols) + " colours");
 			//loop colour options and assign to PAINTS_ vectors
 			for (int i = 0; i < numcols; i++)
 			{
@@ -463,8 +463,8 @@ namespace sub
 			}
 		}
 		//unloading test vehicle from memory
-		ENTITY::SET_VEHICLE_AS_NO_LONGER_NEEDED(&veh);
 		VEHICLE::DELETE_VEHICLE(&veh);
+		ENTITY::SET_VEHICLE_AS_NO_LONGER_NEEDED(&veh);
 		model.Unload();
 		addlog(ige::LogType::LOG_TRACE, "Finished PopulateAllPaintIDs");
 	}
@@ -637,6 +637,9 @@ namespace sub
 			dirtLevel_plus = 0, dirtLevel_minus = 0,
 			carvarcol_plus = 0, carvarcol_minus = 0, carvarcol_input = 0;
 		getpaint = true;
+
+		if(size(PAINTS_METALLIC) == 0)
+			PopulateAllPaintIDs();	
 
 		AddTitle("Paints");
 		AddMSPaintsPointOption_(Game::GetGXTEntry("CMOD_COL0_0", "Primary"), 1); // Primary CMOD_COL0_0
