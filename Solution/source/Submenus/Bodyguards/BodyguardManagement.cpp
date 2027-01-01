@@ -30,7 +30,6 @@ namespace sub::BodyguardMenu
 {
 	namespace BodyguardManagement
 	{
-		// <- changed UINT -> unsigned int
 		unsigned int GetNumberOfBodyguardsSpawned(const EntityType& type)
 		{
 			switch (type)
@@ -98,6 +97,14 @@ namespace sub::BodyguardMenu
 
 			ent.Handle.RequestControl();
 
+			if (ent.BlipHandle != 0)
+			{
+				GTAblip stored(ent.BlipHandle);
+				if (stored.Exists())
+					stored.Remove();
+				ent.BlipHandle = 0;
+			}
+
 			GTAblip blip = ent.Handle.CurrentBlip();
 			if (blip.Exists())
 				blip.Remove();
@@ -115,18 +122,18 @@ namespace sub::BodyguardMenu
 
 			RemoveBodyguardFromDb(ent);
 		}
-				
+
 		void ShowArrowAboveEntity(const GTAentity& ent, RGBA colour)
 		{
 			if (ent.Exists())
 			{
 				const auto& soe_pos = ent.GetPosition();
 				const auto& soe_md = ent.ModelDimensions();
-				const auto& markerPos = soe_pos + Vector3(0, 0, (std::max)(soe_md.Dim1.z, soe_md.Dim2.z) + 0.20f); // May not be at the right position if the entity is tilted
+				const auto& markerPos = soe_pos + Vector3(0, 0, (std::max)(soe_md.Dim1.z, soe_md.Dim2.z) + 0.20f);
 				World::DrawMarker(MarkerType::UpsideDownCone, markerPos, Vector3(), Vector3(), Vector3(0.45f, 0.45f, 0.50f), RGBA(190, 0, 0, 190));
 			}
 
-		
+
 		}
 	}
 }

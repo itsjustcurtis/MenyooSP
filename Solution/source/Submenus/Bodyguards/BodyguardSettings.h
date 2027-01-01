@@ -9,4 +9,8 @@ namespace sub::BodyguardMenu
     void BodyguardOps_();
 
     extern BodyguardEntity* SelectedBodyguard;
+
+    extern int WarpDelayIndex;
+    int GetWarpDelayMs();
+    void AddWarpDelayOption();
 }

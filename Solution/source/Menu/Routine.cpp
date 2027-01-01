@@ -82,6 +82,8 @@
 #include "..\Submenus\Spooner\SpoonerSettings.h"
 #include "..\Submenus\CutscenePlayer.h"
 
+#include "../Submenus/Bodyguards/BodyguardMenu.h"
+
 #include <Windows.h>
 #include <thread>
 #include <string>
@@ -3105,6 +3107,7 @@ static void TickSubsystems()
 	GTA2Cam::g_gta2Cam.Tick();
 	VehiclePreview3D::Tick();
 	SetPTFXLopTick();
+	sub::BodyguardMenu::Tick();
 }
 
 static void TickWorldState()

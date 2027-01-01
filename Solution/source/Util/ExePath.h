@@ -34,7 +34,8 @@ enum class Pathff
 	Graphics,
 	Speedo,
 	WeaponsLoadout,
-	Language
+	Language,
+	BodyguardLoadout
 };
 
 std::wstring GetPathffW(Pathff type, bool lastSlash = false);
